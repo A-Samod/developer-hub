@@ -21,6 +21,7 @@ export default function SearchPage() {
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState('');
+  const [allWorkspaces, setAllWorkspaces] = useState(false);
 
   useEffect(() => {
     const q = query.trim();
@@ -34,7 +35,7 @@ export default function SearchPage() {
       setSearching(true);
       setError('');
       try {
-        const rows = await hub.search(q);
+        const rows = await hub.search(q, { allWorkspaces });
         setResults(rows);
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Search failed');
@@ -45,7 +46,7 @@ export default function SearchPage() {
     }, 200);
     return () => window.clearTimeout(handle);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
+  }, [query, allWorkspaces, hub.workspaceId]);
 
   const grouped = useMemo(() => {
     const map: Record<string, SearchResult[]> = {
@@ -66,6 +67,10 @@ export default function SearchPage() {
         <p className="mt-1 text-sm text-[var(--color-muted)]">
           Use the search bar above. Results update as you type.
         </p>
+        <label className="mt-3 inline-flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={allWorkspaces} onChange={(e) => setAllWorkspaces(e.target.checked)} />
+          Search all workspaces (default: {hub.workspace?.name})
+        </label>
       </div>
 
       {error && (
@@ -113,6 +118,11 @@ export default function SearchPage() {
                       {item.excerpt}
                     </p>
                     <div className="mt-1 flex flex-wrap gap-2 text-xs text-[var(--color-muted)]">
+                      {allWorkspaces && item.workspace_id && (
+                        <span className="font-medium">
+                          {hub.workspaces.find((w) => w.id === item.workspace_id)?.name}
+                        </span>
+                      )}
                       {item.category_name && <span>{item.category_name}</span>}
                       {item.tags?.slice(0, 3).map((t) => (
                         <span key={t} className="chip">

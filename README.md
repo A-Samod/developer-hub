@@ -188,6 +188,13 @@ Use the **project URL** and **anon / publishable** key from Supabase → **Proje
 4. Run SQL:
    - **Fresh database:** run `supabase/migrations/20261011000000_init.sql`.
    - **Existing database** that already ran an older init: also run `supabase/migrations/20261011120000_tasks_redesign.sql` (task columns, drop `todos`, refresh search/seeds).
+   - Then run every later file in `supabase/migrations/` **in filename order**. The v2 files are:
+     1. `20261212000000_data_safety.sql` — atomic task links, orphan cleanup
+     2. `20261212010000_workspaces_projects.sql` — Office/Personal workspaces (existing data goes to Office), projects, task IDs, sensitive notes
+     3. `20261212020000_task_flow_scheduling.sql` — start date, optional times, recurrence, waiting on, subtasks column, git links
+     4. `20261212030000_attachments.sql` — private `attachments` storage bucket, table and policies
+
+   > Back up first (Supabase → Database → Backups, or export JSON from Settings). Try the migrations on a copy of the project if you can — they change existing tables.
 
 This creates tables, RLS policies, search triggers, `search_developer_hub`, and `seed_default_categories`.
 
@@ -213,7 +220,9 @@ Open [http://localhost:3000](http://localhost:3000), sign in, then go to **Setti
 | `npm run dev` | Start the development server |
 | `npm run build` | Create a production build |
 | `npm run start` | Serve the production build |
-| `npm run lint` | Run the Next.js linter |
+| `npm run lint` | ESLint (flat config) |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm test` | Vitest unit tests (dates, schedule, quick-add, git links, import) |
 
 ---
 
@@ -223,7 +232,11 @@ Schema lives in `supabase/migrations/`. Start from `20261011000000_init.sql`; ap
 
 | Object | Role |
 |---|---|
-| Tables | `categories`, `notes`, `snippets`, `tasks`, `task_resources` |
+| Tables | `workspaces`, `projects`, `categories` (shared), `notes`, `snippets`, `tasks`, `task_resources`, `task_links`, `attachments` |
+| Workspaces | Every note/snippet/task has `workspace_id`; the app shows one workspace at a time (⌘1/⌘2) |
+| Task IDs | `tasks.number` per workspace, shown as `PREFIX-number` (e.g. `OFF-42`) |
+| Scheduling | Optional `start_date`, `start_time`, `end_time` next to `due_date` |
+| Storage | Private bucket `attachments`, paths `{user_id}/{workspace_id}/…`, 25 MB per file |
 | Task extras | `estimate_minutes`, `archived_at`, `is_favorite` (columns exist; archive/estimate UI is minimal) |
 | RLS | Every row is scoped to `auth.uid()` |
 | Search triggers | Keep `search_vector` updated on insert/update |
@@ -232,7 +245,9 @@ Schema lives in `supabase/migrations/`. Start from `20261011000000_init.sql`; ap
 
 `supabase/reset.sql` drops these objects. Use it only when intentionally recreating the schema (it deletes data).
 
-**Data loading:** Hub loads the user’s notes, snippets, and tasks into the client; list pages filter/sort in memory and paginate for display.
+**Data loading:** Hub loads the user’s data into the client in pages of 1,000 rows (so nothing is cut off), then shows the current workspace; list pages filter/sort in memory.
+
+**Quick add syntax:** `Fix parser @project #category !high mon-tue 14:00-15:00 ~6h every weekday ^personal` — see the Syntax button next to the quick-add box. The full plan is in [docs/PRODUCT_PLAN.md](docs/PRODUCT_PLAN.md).
 
 ---
 

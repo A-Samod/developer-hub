@@ -396,6 +396,12 @@ export default function TasksPage() {
           selected={selected.has(task.id)}
           onSelect={(on, shift) => select(task, on, shift)}
           focused={idx === focusIdx}
+          extraMenuItems={[
+            {
+              label: task.is_favorite ? 'Unpin from Home' : 'Pin to Home',
+              onClick: () => void hub.updateTask(task.id, { is_favorite: !task.is_favorite }),
+            },
+          ]}
         />
       );
     });

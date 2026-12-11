@@ -3,6 +3,7 @@
 import { usePathname } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import AppLogo from '@/components/layout/AppLogo';
+import CommandPalette from '@/components/layout/CommandPalette';
 import GlobalSearch from '@/components/layout/GlobalSearch';
 import Sidebar from '@/components/layout/Sidebar';
 import ToastProvider from '@/components/ui/ToastProvider';
@@ -49,20 +50,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [menuOpen]);
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        window.dispatchEvent(new Event('developer-hub:focus-search'));
-      }
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
 
   return (
     <div className="flex min-h-screen">
       <ToastProvider />
+      <CommandPalette />
       <div className="hidden lg:flex lg:sticky lg:top-0 lg:h-screen lg:shrink-0">
         <Suspense fallback={null}>
           <Sidebar current={current} />

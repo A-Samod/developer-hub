@@ -5,6 +5,7 @@ import {
   effortLabel,
   isInMyDay,
   isTaskOverdue,
+  parseEffort,
   spanLabel,
   timeLabel,
   validateSchedule,
@@ -82,7 +83,6 @@ describe('git links', () => {
   });
 });
 
-import { parseEffort } from './schedule';
 describe('parseEffort', () => {
   it('reads units', () => {
     expect(parseEffort('~6h')).toBe(360);
