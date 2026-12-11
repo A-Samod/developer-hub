@@ -1,196 +1,98 @@
+import type {
+  Attachment,
+  Category,
+  CategoryEntityType,
+  Note,
+  Priority,
+  Project,
+  ResourceType,
+  Snippet,
+  Task,
+  TaskLink,
+  TaskResource,
+  TaskStatus,
+  Workspace,
+} from '@/types/models';
+
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
-type Priority = 'low' | 'medium' | 'high' | 'urgent';
-type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done' | 'cancelled';
-type CategoryEntityType = 'note' | 'snippet' | 'task';
-type ResourceType = 'note' | 'snippet';
+/**
+ * Hand-maintained Supabase types. Row = what select returns; Insert = Row with
+ * server-defaulted columns optional; Update = any subset.
+ */
+// Mapped types turn interfaces into plain object types, which supabase-js needs
+// (interfaces don't satisfy Record<string, unknown>).
+type Flat<T> = { [K in keyof T]: T[K] };
+type Table<Row, Defaulted extends keyof Row> = {
+  Row: Flat<Row>;
+  Insert: Flat<Omit<Row, Defaulted> & Partial<Pick<Row, Defaulted>>>;
+  Update: Flat<Partial<Row>>;
+  Relationships: [];
+};
+
+type Base = 'id' | 'created_at';
 
 export type Database = {
   public: {
     Tables: {
-      categories: {
-        Row: {
-          id: string;
-          user_id: string;
-          name: string;
-          entity_type: CategoryEntityType;
-          color: string;
-          position: number;
-          created_at: string;
-        };
-        Insert: {
-          id?: string;
-          user_id: string;
-          name: string;
-          entity_type: CategoryEntityType;
-          color?: string;
-          position?: number;
-          created_at?: string;
-        };
-        Update: {
-          id?: string;
-          user_id?: string;
-          name?: string;
-          entity_type?: CategoryEntityType;
-          color?: string;
-          position?: number;
-          created_at?: string;
-        };
-        Relationships: [];
-      };
-      notes: {
-        Row: {
-          id: string;
-          user_id: string;
-          title: string;
-          content_md: string;
-          category_id: string | null;
-          tags: string[];
-          is_favorite: boolean;
-          created_at: string;
-          updated_at: string;
-        };
-        Insert: {
-          id?: string;
-          user_id: string;
-          title: string;
-          content_md?: string;
-          category_id?: string | null;
-          tags?: string[];
-          is_favorite?: boolean;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Update: {
-          id?: string;
-          user_id?: string;
-          title?: string;
-          content_md?: string;
-          category_id?: string | null;
-          tags?: string[];
-          is_favorite?: boolean;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Relationships: [];
-      };
-      snippets: {
-        Row: {
-          id: string;
-          user_id: string;
-          title: string;
-          description: string;
-          language: string;
-          code: string;
-          category_id: string | null;
-          tags: string[];
-          is_favorite: boolean;
-          created_at: string;
-          updated_at: string;
-        };
-        Insert: {
-          id?: string;
-          user_id: string;
-          title: string;
-          description?: string;
-          language?: string;
-          code?: string;
-          category_id?: string | null;
-          tags?: string[];
-          is_favorite?: boolean;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Update: {
-          id?: string;
-          user_id?: string;
-          title?: string;
-          description?: string;
-          language?: string;
-          code?: string;
-          category_id?: string | null;
-          tags?: string[];
-          is_favorite?: boolean;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Relationships: [];
-      };
-      tasks: {
-        Row: {
-          id: string;
-          user_id: string;
-          title: string;
-          description: string;
-          category_id: string | null;
-          status: TaskStatus;
-          priority: Priority;
-          due_date: string | null;
-          estimate_minutes: number | null;
-          archived_at: string | null;
-          is_favorite: boolean;
-          created_at: string;
-          updated_at: string;
-          completed_at: string | null;
-        };
-        Insert: {
-          id?: string;
-          user_id: string;
-          title: string;
-          description?: string;
-          category_id?: string | null;
-          status?: TaskStatus;
-          priority?: Priority;
-          due_date?: string | null;
-          estimate_minutes?: number | null;
-          archived_at?: string | null;
-          is_favorite?: boolean;
-          created_at?: string;
-          updated_at?: string;
-          completed_at?: string | null;
-        };
-        Update: {
-          id?: string;
-          user_id?: string;
-          title?: string;
-          description?: string;
-          category_id?: string | null;
-          status?: TaskStatus;
-          priority?: Priority;
-          due_date?: string | null;
-          estimate_minutes?: number | null;
-          archived_at?: string | null;
-          is_favorite?: boolean;
-          created_at?: string;
-          updated_at?: string;
-          completed_at?: string | null;
-        };
-        Relationships: [];
-      };
-      task_resources: {
-        Row: {
-          id: string;
-          task_id: string;
-          resource_type: ResourceType;
-          resource_id: string;
-          created_at: string;
-        };
-        Insert: {
-          id?: string;
-          task_id: string;
-          resource_type: ResourceType;
-          resource_id: string;
-          created_at?: string;
-        };
-        Update: {
-          id?: string;
-          task_id?: string;
-          resource_type?: ResourceType;
-          resource_id?: string;
-          created_at?: string;
-        };
-        Relationships: [];
-      };
+      workspaces: Table<Workspace, Base | 'position' | 'next_task_number' | 'color' | 'task_prefix'>;
+      projects: Table<Project, Base | 'position' | 'color' | 'repo_url' | 'archived_at'>;
+      categories: Table<Category, Base | 'color' | 'position'>;
+      notes: Table<
+        Note,
+        | Base
+        | 'updated_at'
+        | 'content_md'
+        | 'category_id'
+        | 'tags'
+        | 'is_favorite'
+        | 'workspace_id'
+        | 'project_id'
+        | 'is_sensitive'
+      >;
+      snippets: Table<
+        Snippet,
+        | Base
+        | 'updated_at'
+        | 'description'
+        | 'language'
+        | 'code'
+        | 'category_id'
+        | 'tags'
+        | 'is_favorite'
+        | 'workspace_id'
+        | 'project_id'
+      >;
+      tasks: Table<
+        Task,
+        | Base
+        | 'updated_at'
+        | 'description'
+        | 'category_id'
+        | 'status'
+        | 'priority'
+        | 'due_date'
+        | 'estimate_minutes'
+        | 'archived_at'
+        | 'is_favorite'
+        | 'completed_at'
+        | 'workspace_id'
+        | 'project_id'
+        | 'number'
+        | 'start_date'
+        | 'start_time'
+        | 'end_time'
+        | 'recurrence'
+        | 'recurrence_parent_id'
+        | 'waiting_on'
+        | 'subtasks'
+      >;
+      task_resources: Table<TaskResource & { created_at: string }, Base>;
+      task_links: Table<
+        TaskLink,
+        Base | 'kind' | 'provider' | 'repo' | 'ref' | 'title' | 'status' | 'status_checked_at'
+      >;
+      attachments: Table<Attachment, Base | 'mime_type'>;
     };
     Views: Record<string, never>;
     Functions: {
@@ -206,19 +108,17 @@ export type Database = {
           updated_at: string;
         }[];
       };
-      set_task_resources: {
-        Args: { p_task_id: string; p_resources: Json };
-        Returns: {
-          id: string;
-          task_id: string;
-          resource_type: ResourceType;
-          resource_id: string;
-          created_at: string;
-        }[];
-      };
       seed_default_categories: {
         Args: Record<string, never>;
         Returns: undefined;
+      };
+      set_task_resources: {
+        Args: { p_task_id: string; p_resources: Json };
+        Returns: (TaskResource & { created_at: string })[];
+      };
+      ensure_default_workspaces: {
+        Args: { p_user_id?: string };
+        Returns: string;
       };
     };
     Enums: {

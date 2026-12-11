@@ -2,6 +2,73 @@ export type Priority = 'low' | 'medium' | 'high' | 'urgent';
 export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done' | 'cancelled';
 export type CategoryEntityType = 'note' | 'snippet' | 'task';
 export type ResourceType = 'note' | 'snippet';
+export type LinkKind = 'pull_request' | 'branch' | 'commit' | 'issue' | 'url';
+export type LinkProvider = 'github' | 'gitlab' | 'bitbucket' | 'azure_devops' | 'other';
+export type RecurrenceFreq = 'daily' | 'weekdays' | 'weekly' | 'monthly';
+
+export interface Recurrence {
+  freq: RecurrenceFreq;
+  /** every N units (default 1) */
+  interval?: number;
+}
+
+export interface TaskSubtaskItem {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+export interface Workspace {
+  id: string;
+  user_id: string;
+  name: string;
+  slug: string;
+  task_prefix: string;
+  color: string;
+  position: number;
+  next_task_number: number;
+  created_at: string;
+}
+
+export interface Project {
+  id: string;
+  user_id: string;
+  workspace_id: string;
+  name: string;
+  color: string;
+  repo_url: string | null;
+  archived_at: string | null;
+  position: number;
+  created_at: string;
+}
+
+export interface TaskLink {
+  id: string;
+  user_id: string;
+  task_id: string;
+  url: string;
+  kind: LinkKind;
+  provider: LinkProvider;
+  repo: string | null;
+  ref: string | null;
+  title: string | null;
+  status: string | null;
+  status_checked_at: string | null;
+  created_at: string;
+}
+
+export interface Attachment {
+  id: string;
+  user_id: string;
+  workspace_id: string;
+  owner_type: 'task' | 'note';
+  owner_id: string;
+  storage_path: string;
+  file_name: string;
+  mime_type: string | null;
+  size_bytes: number;
+  created_at: string;
+}
 
 export interface Category {
   id: string;
@@ -21,6 +88,9 @@ export interface Note {
   category_id: string | null;
   tags: string[];
   is_favorite: boolean;
+  is_sensitive: boolean;
+  workspace_id: string;
+  project_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -35,6 +105,8 @@ export interface Snippet {
   category_id: string | null;
   tags: string[];
   is_favorite: boolean;
+  workspace_id: string;
+  project_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -54,6 +126,20 @@ export interface Task {
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+  workspace_id: string;
+  project_id: string | null;
+  /** Short per-workspace number, shown as PREFIX-number (OFF-42). */
+  number: number;
+  /** Optional first day of a multi-day task (YYYY-MM-DD). */
+  start_date: string | null;
+  /** Optional HH:MM[:SS] on the start day; null = all-day. */
+  start_time: string | null;
+  /** Optional HH:MM[:SS] on the due day; requires start_time. */
+  end_time: string | null;
+  recurrence: Recurrence | null;
+  recurrence_parent_id: string | null;
+  waiting_on: string | null;
+  subtasks: TaskSubtaskItem[];
 }
 
 export interface TaskResource {
@@ -72,9 +158,14 @@ export interface SearchResult {
   tags?: string[] | null;
   updated_at: string;
   href: string;
+  workspace_id?: string | null;
 }
 
 export interface HubState {
+  workspaces: Workspace[];
+  projects: Project[];
+  task_links: TaskLink[];
+  attachments: Attachment[];
   categories: Category[];
   notes: Note[];
   snippets: Snippet[];
