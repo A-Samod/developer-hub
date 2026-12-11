@@ -64,7 +64,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-screen">
       <ToastProvider />
       <div className="hidden lg:flex lg:sticky lg:top-0 lg:h-screen lg:shrink-0">
-        <Sidebar current={current} />
+        <Suspense fallback={null}>
+          <Sidebar current={current} />
+        </Suspense>
       </div>
 
       <div
@@ -73,12 +75,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }`}
         aria-hidden={!menuOpen}
       >
-        <Sidebar
-          current={current}
-          mobile
-          onClose={() => setMenuOpen(false)}
-          onNavigate={() => setMenuOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <Sidebar
+            current={current}
+            mobile
+            onClose={() => setMenuOpen(false)}
+            onNavigate={() => setMenuOpen(false)}
+          />
+        </Suspense>
       </div>
 
       {menuOpen && (

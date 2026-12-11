@@ -3,15 +3,17 @@
 import Link from 'next/link';
 import CodeBlock from '@/components/markdown/CodeBlock';
 import CopyCodeButton from '@/components/snippets/CopyCodeButton';
+import ProjectChip from '@/components/projects/ProjectChip';
 import CategoryChip from '@/components/ui/CategoryChip';
 import RowOverflowMenu from '@/components/ui/RowOverflowMenu';
 import { codePreviewLines } from '@/lib/textPreview';
-import type { Category, Snippet } from '@/types/models';
+import type { Category, Project, Snippet } from '@/types/models';
 import { formatSnippetLanguage } from '@/types/models';
 
 type Props = {
   snippet: Snippet;
   category?: Category;
+  project?: Project;
   onToggleFavorite: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
@@ -20,6 +22,7 @@ type Props = {
 export default function SnippetCard({
   snippet,
   category,
+  project,
   onToggleFavorite,
   onDuplicate,
   onDelete,
@@ -67,6 +70,7 @@ export default function SnippetCard({
 
       <div className="mt-2 flex flex-wrap gap-1.5 px-4">
         <span className="chip">{languageLabel}</span>
+        {project && <ProjectChip project={project} />}
         {showCategory && category && (
           <CategoryChip name={category.name} color={category.color} />
         )}

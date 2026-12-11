@@ -6,6 +6,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import MarkdownEditor from '@/components/markdown/MarkdownEditor';
 import MarkdownPreview from '@/components/markdown/MarkdownPreview';
 import MarkdownToolbar from '@/components/markdown/MarkdownToolbar';
+import AttachmentsPanel from '@/components/attachments/AttachmentsPanel';
+import ProjectSelect from '@/components/projects/ProjectSelect';
 import CategorySelect from '@/components/ui/CategorySelect';
 import ConfirmBanner from '@/components/ui/ConfirmBanner';
 import RowOverflowMenu from '@/components/ui/RowOverflowMenu';
@@ -34,6 +36,9 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
   const [categoryId, setCategoryId] = useState(existing?.category_id ?? '');
   const [tags, setTags] = useState<string[]>(existing?.tags ?? []);
   const [favorite, setFavorite] = useState(existing?.is_favorite ?? false);
+  const [projectId, setProjectId] = useState(existing?.project_id ?? '');
+  const [sensitive, setSensitive] = useState(existing?.is_sensitive ?? false);
+  const [revealed, setRevealed] = useState(!existing?.is_sensitive);
   const [mode, setMode] = useState<EditorMode>('edit');
   const [dirty, setDirty] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
@@ -48,6 +53,9 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
     setCategoryId(existing.category_id ?? '');
     setTags(existing.tags);
     setFavorite(existing.is_favorite);
+    setProjectId(existing.project_id ?? '');
+    setSensitive(existing.is_sensitive);
+    setRevealed(!existing.is_sensitive);
   }, [existing?.id]);
 
   useEffect(() => {
@@ -115,6 +123,8 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
         category_id: categoryId || null,
         tags,
         is_favorite: favorite,
+        is_sensitive: sensitive,
+        project_id: projectId || null,
       };
       if (existing) {
         await hub.updateNote(existing.id, payload);
@@ -235,7 +245,11 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
             onChange={(e) => markDirty(setTitle)(e.target.value)}
           />
         </div>
-        <div className="grid gap-4 md:grid-cols-[1fr_1fr_auto]">
+        <div className="grid gap-4 md:grid-cols-[1fr_1fr_1fr_auto]">
+          <div>
+            <label className="label">Project</label>
+            <ProjectSelect value={projectId} onChange={markDirty(setProjectId)} />
+          </div>
           <div>
             <label className="label">Category</label>
             <CategorySelect
@@ -266,9 +280,37 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
             >
               ★ Favorite
             </button>
+            <button
+              type="button"
+              className={`mb-0.5 inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
+                sensitive
+                  ? 'text-[var(--color-warning)]'
+                  : 'text-[var(--color-muted)] hover:text-[var(--color-ink)]'
+              }`}
+              aria-pressed={sensitive}
+              title="Hide the content in lists, search and Home until you reveal it"
+              onClick={() => markDirty(setSensitive)(!sensitive)}
+            >
+              {sensitive ? '● Sensitive' : '○ Sensitive'}
+            </button>
           </div>
         </div>
 
+        {sensitive && (
+          <p className="-mt-2 text-xs text-[var(--color-muted)]">
+            Sensitive: previews are masked in lists, search and Home. Avoid storing real passwords or
+            API keys here — keep those in a password manager and link to them.
+          </p>
+        )}
+
+        {!revealed ? (
+          <div className="flex min-h-[200px] flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-[var(--color-border)] p-6 text-center">
+            <p className="text-sm text-[var(--color-muted)]">This note is marked sensitive.</p>
+            <button type="button" className="btn-secondary" onClick={() => setRevealed(true)}>
+              Reveal content
+            </button>
+          </div>
+        ) : (
         <div>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             {mode !== 'preview' ? (
@@ -338,6 +380,13 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
             {wordCount} word{wordCount === 1 ? '' : 's'} · Markdown · Ctrl S to save
           </p>
         </div>
+        )}
+
+        {existing ? (
+          <AttachmentsPanel ownerType="note" ownerId={existing.id} />
+        ) : (
+          <p className="text-xs text-[var(--color-muted)]">Save the note to attach files.</p>
+        )}
       </div>
     </div>
   );

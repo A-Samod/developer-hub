@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import ThemeToggle from '@/components/layout/ThemeToggle';
+import WorkspaceSettings from '@/components/settings/WorkspaceSettings';
 import ColorSwatchPicker from '@/components/ui/ColorSwatchPicker';
 import ConfirmBanner from '@/components/ui/ConfirmBanner';
 import RowOverflowMenu from '@/components/ui/RowOverflowMenu';
@@ -68,9 +69,9 @@ export default function SettingsPage() {
   );
 
   function itemCountForCategory(id: string, type: CategoryEntityType) {
-    if (type === 'note') return hub.state.notes.filter((n) => n.category_id === id).length;
-    if (type === 'snippet') return hub.state.snippets.filter((n) => n.category_id === id).length;
-    return hub.state.tasks.filter((n) => n.category_id === id).length;
+    if (type === 'note') return hub.allState.notes.filter((n) => n.category_id === id).length;
+    if (type === 'snippet') return hub.allState.snippets.filter((n) => n.category_id === id).length;
+    return hub.allState.tasks.filter((n) => n.category_id === id).length;
   }
 
   async function addCategory(e: React.FormEvent) {
@@ -198,7 +199,7 @@ export default function SettingsPage() {
       <div className="mb-6">
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <p className="mt-1 text-sm text-[var(--color-muted)]">
-          Categories, appearance, data and account.
+          Workspaces, projects, categories, appearance, data and account.
         </p>
       </div>
 
@@ -236,6 +237,8 @@ export default function SettingsPage() {
           onCancel={() => setConfirmSignOut(false)}
         />
       )}
+
+      <WorkspaceSettings />
 
       <section className="mb-8">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

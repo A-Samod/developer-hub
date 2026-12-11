@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import AppLogo from '@/components/layout/AppLogo';
 import { ThemeIconButton } from '@/components/layout/ThemeToggle';
 import ConfirmBanner from '@/components/ui/ConfirmBanner';
+import WorkspaceSwitcher from '@/components/workspace/WorkspaceSwitcher';
+import { isInMyDay, isOpen } from '@/lib/schedule';
 import { useHub } from '@/lib/hub/HubProvider';
 import { createClient } from '@/lib/supabase/client';
 
@@ -95,6 +97,10 @@ export default function Sidebar({
 }: Props) {
   const hub = useHub();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const activeProject = current === 'tasks' ? searchParams.get('project') : null;
+  const activeView = current === 'tasks' ? searchParams.get('view') : null;
+  const projects = hub.listProjects();
   const [email, setEmail] = useState('');
   const [confirmSignOut, setConfirmSignOut] = useState(false);
 
@@ -102,10 +108,18 @@ export default function Sidebar({
     const openTasks = hub.state.tasks.filter(
       (t) => !t.archived_at && t.status !== 'done' && t.status !== 'cancelled',
     ).length;
+    const open = hub.state.tasks.filter((t) => !t.archived_at && isOpen(t));
+    const byProject = new Map<string, number>();
+    for (const t of open) {
+      if (t.project_id) byProject.set(t.project_id, (byProject.get(t.project_id) ?? 0) + 1);
+    }
     return {
       tasks: openTasks,
       notes: hub.state.notes.length,
       snippets: hub.state.snippets.length,
+      myDay: open.filter((t) => isInMyDay(t)).length,
+      waiting: open.filter((t) => t.waiting_on || t.status === 'blocked').length,
+      byProject,
     };
   }, [hub.state.tasks, hub.state.notes.length, hub.state.snippets.length]);
 
@@ -152,6 +166,9 @@ export default function Sidebar({
           </button>
         )}
       </div>
+      <div className="border-b border-[var(--color-border)] p-2">
+        <WorkspaceSwitcher />
+      </div>
       <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto p-2">
         {links.map((link) => {
           const active = current === link.key;
@@ -184,6 +201,74 @@ export default function Sidebar({
             </Link>
           );
         })}
+
+        <div className="mt-4 px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">
+          Views
+        </div>
+        {[
+          { key: 'my_day', label: 'My day', count: counts.myDay },
+          { key: 'upcoming', label: 'Upcoming', count: null },
+          { key: 'waiting', label: 'Waiting / blocked', count: counts.waiting },
+        ].map((v) => (
+          <Link
+            key={v.key}
+            href={`/tasks?view=${v.key}`}
+            onClick={() => onNavigate?.()}
+            className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition lg:py-1.5 ${
+              activeView === v.key && !activeProject
+                ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
+                : 'text-[var(--color-ink)] hover:bg-[var(--color-surface)]'
+            }`}
+          >
+            <span className="flex-1">{v.label}</span>
+            {v.count != null && v.count > 0 && (
+              <span className="text-xs tabular-nums text-[var(--color-muted)]">{v.count}</span>
+            )}
+          </Link>
+        ))}
+
+        <div className="mt-4 flex items-center justify-between px-3 pb-1">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">
+            Projects
+          </span>
+          <Link
+            href="/settings#projects"
+            onClick={() => onNavigate?.()}
+            className="rounded px-1 text-sm leading-none text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+            aria-label="Manage projects"
+            title="Manage projects"
+          >
+            +
+          </Link>
+        </div>
+        {projects.length === 0 ? (
+          <p className="px-3 py-1 text-xs text-[var(--color-muted)]">
+            No projects yet.{' '}
+            <Link href="/settings#projects" className="underline" onClick={() => onNavigate?.()}>
+              Add one
+            </Link>
+          </p>
+        ) : (
+          projects.map((p) => {
+            const n = counts.byProject.get(p.id) ?? 0;
+            return (
+              <Link
+                key={p.id}
+                href={`/tasks?project=${p.id}`}
+                onClick={() => onNavigate?.()}
+                className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition lg:py-1.5 ${
+                  activeProject === p.id
+                    ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
+                    : 'text-[var(--color-ink)] hover:bg-[var(--color-surface)]'
+                }`}
+              >
+                <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: p.color }} aria-hidden />
+                <span className="flex-1 truncate">{p.name}</span>
+                {n > 0 && <span className="text-xs tabular-nums text-[var(--color-muted)]">{n}</span>}
+              </Link>
+            );
+          })
+        )}
       </nav>
       <div className="border-t border-[var(--color-border)] p-3">
         <Link

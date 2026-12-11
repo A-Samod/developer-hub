@@ -3,7 +3,10 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { TagChip } from '@/components/tasks/StatusBadge';
+import ProjectChip from '@/components/projects/ProjectChip';
+import ProjectSelect from '@/components/projects/ProjectSelect';
 import ConfirmBanner from '@/components/ui/ConfirmBanner';
+import ViewToggle from '@/components/ui/ViewToggle';
 import LoadMoreButton from '@/components/ui/LoadMoreButton';
 import RowOverflowMenu from '@/components/ui/RowOverflowMenu';
 import SelectDropdown from '@/components/ui/SelectDropdown';
@@ -13,6 +16,13 @@ import { useHub } from '@/lib/hub/HubProvider';
 import { stripMarkdownPreview } from '@/lib/textPreview';
 import { toastSuccess, toastUndo } from '@/lib/toast';
 import { useLoadMore } from '@/lib/useLoadMore';
+import { useViewMode } from '@/lib/useViewMode';
+import type { Note } from '@/types/models';
+
+function notePreview(note: Note): string {
+  if (note.is_sensitive) return '•••••••• sensitive — open to reveal';
+  return note.content_md ? stripMarkdownPreview(note.content_md) : '';
+}
 
 type SortKey = 'updated' | 'title';
 
@@ -22,10 +32,12 @@ export default function NotesPage() {
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [projectId, setProjectId] = useState('');
+  const [layout, setLayout] = useViewMode('notes', 'list');
   const [sort, setSort] = useState<SortKey>('updated');
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
-  const hasFilters = Boolean(query.trim() || categoryId || favoritesOnly);
+  const hasFilters = Boolean(query.trim() || categoryId || favoritesOnly || projectId);
 
   const notes = useMemo(() => {
     let items = [...hub.state.notes];
@@ -34,19 +46,20 @@ export default function NotesPage() {
       items = items.filter(
         (n) =>
           n.title.toLowerCase().includes(q) ||
-          n.content_md.toLowerCase().includes(q) ||
+          (!n.is_sensitive && n.content_md.toLowerCase().includes(q)) ||
           n.tags.some((t) => t.toLowerCase().includes(q)),
       );
     }
     if (categoryId) items = items.filter((n) => n.category_id === categoryId);
     if (favoritesOnly) items = items.filter((n) => n.is_favorite);
+    if (projectId) items = items.filter((n) => n.project_id === projectId);
     items.sort((a, b) =>
       sort === 'title' ? a.title.localeCompare(b.title) : b.updated_at.localeCompare(a.updated_at),
     );
     return items;
-  }, [hub.state.notes, query, categoryId, favoritesOnly, sort]);
+  }, [hub.state.notes, query, categoryId, favoritesOnly, sort, projectId]);
 
-  const filterKey = `${query}|${categoryId}|${favoritesOnly}|${sort}`;
+  const filterKey = `${query}|${categoryId}|${favoritesOnly}|${sort}|${projectId}`;
   const { visibleItems: visibleNotes, hasMore, remaining, loadMore, total, visibleCount } =
     useLoadMore(notes, filterKey);
 
@@ -63,6 +76,9 @@ export default function NotesPage() {
         category_id: snapshot.category_id,
         tags: [...snapshot.tags],
         is_favorite: snapshot.is_favorite,
+        is_sensitive: snapshot.is_sensitive,
+        project_id: snapshot.project_id,
+        workspace_id: snapshot.workspace_id,
       });
       toastSuccess('Note restored');
     });
@@ -93,6 +109,7 @@ export default function NotesPage() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
+        <ProjectSelect value={projectId} onChange={setProjectId} allowAll />
         <SelectDropdown
           aria-label="Category"
           value={categoryId}
@@ -119,6 +136,7 @@ export default function NotesPage() {
         >
           ★ Favorites
         </button>
+        <ViewToggle value={layout} options={['list', 'grid']} onChange={setLayout} />
       </div>
 
       {deleteId && (
@@ -148,10 +166,57 @@ export default function NotesPage() {
         </div>
       ) : (
         <>
+          {layout === 'grid' ? (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {visibleNotes.map((note) => {
+                const cat = categories.find((c) => c.id === note.category_id);
+                const project = hub.getProject(note.project_id);
+                const preview = notePreview(note);
+                return (
+                  <article key={note.id} className="panel flex flex-col p-4">
+                    <div className="flex items-start gap-2">
+                      <Link href={`/notes/${note.id}`} className="min-w-0 flex-1">
+                        <h3 className="line-clamp-2 font-semibold tracking-tight">{note.title}</h3>
+                      </Link>
+                      {note.is_favorite && (
+                        <span className="text-sm text-[var(--color-favorite)]" aria-label="Favorite">
+                          ★
+                        </span>
+                      )}
+                      <RowOverflowMenu
+                        items={[
+                          { label: 'Edit', href: `/notes/${note.id}` },
+                          { label: 'Delete…', onClick: () => setDeleteId(note.id), danger: true },
+                        ]}
+                      />
+                    </div>
+                    <p
+                      className={`mt-2 line-clamp-4 flex-1 text-sm ${
+                        note.is_sensitive ? 'italic text-[var(--color-muted)]' : 'text-[var(--color-muted)]'
+                      }`}
+                    >
+                      {preview || 'Empty note'}
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                      {project && <ProjectChip project={project} />}
+                      {cat && <CategoryChip name={cat.name} color={cat.color} />}
+                      {note.tags.slice(0, 2).map((t) => (
+                        <TagChip key={t} tag={t} />
+                      ))}
+                      <span className="ml-auto text-xs text-[var(--color-muted)]">
+                        {formatRelativeTime(note.updated_at)}
+                      </span>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
           <ul className="panel divide-y divide-[var(--color-border)]">
             {visibleNotes.map((note) => {
               const cat = categories.find((c) => c.id === note.category_id);
-              const preview = note.content_md ? stripMarkdownPreview(note.content_md) : '';
+              const project = hub.getProject(note.project_id);
+              const preview = notePreview(note);
               return (
                 <li
                   key={note.id}
@@ -174,8 +239,9 @@ export default function NotesPage() {
                         {preview}
                       </p>
                     ) : null}
-                    {(cat || note.tags.length > 0) && (
+                    {(cat || project || note.tags.length > 0) && (
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {project && <ProjectChip project={project} />}
                         {cat && <CategoryChip name={cat.name} color={cat.color} />}
                         {note.tags.slice(0, 3).map((t) => (
                           <TagChip key={t} tag={t} />
@@ -203,6 +269,7 @@ export default function NotesPage() {
               );
             })}
           </ul>
+          )}
           <LoadMoreButton
             hasMore={hasMore}
             remaining={remaining}

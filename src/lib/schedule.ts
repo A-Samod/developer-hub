@@ -207,3 +207,23 @@ export function validateSchedule(s: {
   }
   return null;
 }
+
+/**
+ * Parse an effort string: "~6h", "45m", "1.5d", "1h30m", "90" (minutes).
+ * Returns minutes, null for empty, or NaN when it can't be read.
+ */
+export function parseEffort(text: string, workdayHours = 8): number | null {
+  const s = text.trim().toLowerCase().replace(/^~/, '').replace(/\s+/g, '');
+  if (!s) return null;
+  if (/^\d+$/.test(s)) return Number(s);
+  const re = /(\d+(?:\.\d+)?)(d|h|m)/g;
+  let total = 0;
+  let consumed = '';
+  for (const m of s.matchAll(re)) {
+    const n = Number(m[1]);
+    total += m[2] === 'd' ? n * workdayHours * 60 : m[2] === 'h' ? n * 60 : n;
+    consumed += m[0];
+  }
+  if (consumed !== s || total <= 0) return Number.NaN;
+  return Math.round(total);
+}

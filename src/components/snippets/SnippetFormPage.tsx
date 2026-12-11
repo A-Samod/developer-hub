@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import CodeEditor from '@/components/snippets/CodeEditor';
 import CopyCodeButton from '@/components/snippets/CopyCodeButton';
+import ProjectSelect from '@/components/projects/ProjectSelect';
 import CategorySelect from '@/components/ui/CategorySelect';
 import ConfirmBanner from '@/components/ui/ConfirmBanner';
 import RowOverflowMenu from '@/components/ui/RowOverflowMenu';
@@ -33,6 +34,7 @@ export default function SnippetFormPage({ snippetId }: { snippetId?: string }) {
   const [categoryId, setCategoryId] = useState(existing?.category_id ?? '');
   const [tags, setTags] = useState<string[]>(existing?.tags ?? []);
   const [favorite, setFavorite] = useState(existing?.is_favorite ?? false);
+  const [projectId, setProjectId] = useState(existing?.project_id ?? '');
   const [dirty, setDirty] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -48,6 +50,7 @@ export default function SnippetFormPage({ snippetId }: { snippetId?: string }) {
     setCategoryId(existing.category_id ?? '');
     setTags(existing.tags);
     setFavorite(existing.is_favorite);
+    setProjectId(existing.project_id ?? '');
   }, [existing?.id]);
 
   useEffect(() => {
@@ -117,6 +120,7 @@ export default function SnippetFormPage({ snippetId }: { snippetId?: string }) {
         category_id: categoryId || null,
         tags,
         is_favorite: favorite,
+        project_id: projectId || null,
       };
       if (existing) {
         await hub.updateSnippet(existing.id, payload);
@@ -273,7 +277,11 @@ export default function SnippetFormPage({ snippetId }: { snippetId?: string }) {
             onChange={(e) => markDirty(setDescription)(e.target.value)}
           />
         </div>
-        <div className="grid gap-4 md:grid-cols-[1fr_1fr_auto]">
+        <div className="grid gap-4 md:grid-cols-[1fr_1fr_1fr_auto]">
+          <div>
+            <label className="label">Project</label>
+            <ProjectSelect value={projectId} onChange={markDirty(setProjectId)} />
+          </div>
           <div>
             <label className="label">Category</label>
             <CategorySelect

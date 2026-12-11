@@ -81,3 +81,16 @@ describe('git links', () => {
     expect(branchName('OFF-42', 'Fix invoice parser totals!')).toBe('feature/OFF-42-fix-invoice-parser-totals');
   });
 });
+
+import { parseEffort } from './schedule';
+describe('parseEffort', () => {
+  it('reads units', () => {
+    expect(parseEffort('~6h')).toBe(360);
+    expect(parseEffort('1.5d')).toBe(720);
+    expect(parseEffort('1h30m')).toBe(90);
+    expect(parseEffort('45')).toBe(45);
+    expect(parseEffort('')).toBeNull();
+    expect(parseEffort('soon')).toBeNaN();
+    expect(parseEffort('1d', 6)).toBe(360);
+  });
+});
