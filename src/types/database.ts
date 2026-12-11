@@ -206,6 +206,16 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      set_task_resources: {
+        Args: { p_task_id: string; p_resources: Json };
+        Returns: {
+          id: string;
+          task_id: string;
+          resource_type: ResourceType;
+          resource_id: string;
+          created_at: string;
+        }[];
+      };
       seed_default_categories: {
         Args: Record<string, never>;
         Returns: undefined;

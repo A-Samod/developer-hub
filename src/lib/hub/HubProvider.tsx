@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { nowIso } from '@/lib/dates';
+import { fetchAllPages, findImportMatch } from '@/lib/importMatch';
 import { sortCategories } from '@/lib/sortCategories';
 import type {
   Category,
@@ -130,28 +131,31 @@ export function HubProvider({ children }: { children: ReactNode }) {
     }
     setUserId(user.id);
 
+    // PostgREST caps responses at 1000 rows — read every table in pages.
     const [categories, notes, snippets, tasks, task_resources] = await Promise.all([
-      supabase.from('categories').select('*').order('position').order('name'),
-      supabase.from('notes').select('*').order('updated_at', { ascending: false }),
-      supabase.from('snippets').select('*').order('updated_at', { ascending: false }),
-      supabase.from('tasks').select('*').order('updated_at', { ascending: false }),
-      supabase.from('task_resources').select('*'),
+      fetchAllPages((from, to) =>
+        supabase.from('categories').select('*').order('position').order('name').order('id').range(from, to),
+      ),
+      fetchAllPages((from, to) =>
+        supabase.from('notes').select('*').order('updated_at', { ascending: false }).order('id').range(from, to),
+      ),
+      fetchAllPages((from, to) =>
+        supabase.from('snippets').select('*').order('updated_at', { ascending: false }).order('id').range(from, to),
+      ),
+      fetchAllPages((from, to) =>
+        supabase.from('tasks').select('*').order('updated_at', { ascending: false }).order('id').range(from, to),
+      ),
+      fetchAllPages((from, to) =>
+        supabase.from('task_resources').select('*').order('id').range(from, to),
+      ),
     ]);
 
-    const firstError =
-      categories.error ||
-      notes.error ||
-      snippets.error ||
-      tasks.error ||
-      task_resources.error;
-    if (firstError) throw firstError;
-
     setState({
-      categories: sortCategories((categories.data ?? []) as Category[]),
-      notes: (notes.data ?? []) as Note[],
-      snippets: (snippets.data ?? []) as Snippet[],
-      tasks: (tasks.data ?? []) as Task[],
-      task_resources: (task_resources.data ?? []) as TaskResource[],
+      categories: sortCategories(categories as Category[]),
+      notes: notes as Note[],
+      snippets: snippets as Snippet[],
+      tasks: tasks as Task[],
+      task_resources: task_resources as TaskResource[],
     });
   }, [supabase]);
 
@@ -172,7 +176,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const seedCategoriesIfEmpty = useCallback(async () => {
-    await supabase.rpc('seed_default_categories');
+    const { error: seedError } = await supabase.rpc('seed_default_categories');
+    if (seedError) throw seedError;
     await refresh();
   }, [supabase, refresh]);
 
@@ -477,36 +482,19 @@ export function HubProvider({ children }: { children: ReactNode }) {
         return state.task_resources.filter((r) => r.task_id === taskId);
       },
       async setTaskResources(taskId, resources) {
-        const { error: delErr } = await supabase
-          .from('task_resources')
-          .delete()
-          .eq('task_id', taskId);
-        if (delErr) throw delErr;
-        if (resources.length) {
-          const { data, error: insErr } = await supabase
-            .from('task_resources')
-            .insert(
-              resources.map((r) => ({
-                task_id: taskId,
-                resource_type: r.resource_type,
-                resource_id: r.resource_id,
-              })),
-            )
-            .select();
-          if (insErr) throw insErr;
-          setState((s) => ({
-            ...s,
-            task_resources: [
-              ...s.task_resources.filter((r) => r.task_id !== taskId),
-              ...((data ?? []) as TaskResource[]),
-            ],
-          }));
-        } else {
-          setState((s) => ({
-            ...s,
-            task_resources: s.task_resources.filter((r) => r.task_id !== taskId),
-          }));
-        }
+        // Atomic replace (one transaction) — see migration 20261212000000_data_safety.
+        const { data, error: rpcErr } = await supabase.rpc('set_task_resources', {
+          p_task_id: taskId,
+          p_resources: resources,
+        });
+        if (rpcErr) throw rpcErr;
+        setState((s) => ({
+          ...s,
+          task_resources: [
+            ...s.task_resources.filter((r) => r.task_id !== taskId),
+            ...((data ?? []) as TaskResource[]),
+          ],
+        }));
       },
 
       async search(query) {
@@ -550,6 +538,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
         const data = payload as Partial<HubState>;
         const uid = requireUserId(userId);
         const catIdMap = new Map<string, string>();
+        // old note/snippet/task id -> id in this database (for task_resources)
+        const idMap = new Map<string, string>();
 
         const categories = Array.isArray(data.categories) ? data.categories : [];
         for (const raw of categories) {
@@ -559,40 +549,34 @@ export function HubProvider({ children }: { children: ReactNode }) {
             result.errors.push('Skipped category with missing name or type');
             continue;
           }
-          const existing = state.categories.find(
-            (c) =>
-              c.entity_type === cat.entity_type &&
-              c.name.toLowerCase() === cat.name.toLowerCase(),
-          );
+          const existing =
+            state.categories.find((c) => c.id === cat.id) ??
+            state.categories.find(
+              (c) =>
+                c.entity_type === cat.entity_type &&
+                c.name.toLowerCase() === cat.name.toLowerCase(),
+            );
           if (existing) {
             catIdMap.set(cat.id, existing.id);
-            if (options.onDuplicate === 'skip') {
-              result.skipped += 1;
-              continue;
-            }
             if (options.onDuplicate === 'replace') {
-              await supabase
+              const { error: err } = await supabase
                 .from('categories')
                 .update({ color: cat.color || existing.color })
                 .eq('id', existing.id);
-              result.replaced += 1;
-              continue;
+              if (err) result.errors.push(`Category “${cat.name}”: ${err.message}`);
+              else result.replaced += 1;
+            } else {
+              // skip / keep_both: reuse the existing category for links
+              result.skipped += 1;
             }
-            // keep_both: still map to existing for entity links; count as skip for category
-            result.skipped += 1;
             continue;
           }
-          const siblings = (
-            await supabase
-              .from('categories')
-              .select('position')
-              .eq('user_id', uid)
-              .eq('entity_type', cat.entity_type)
-          ).data;
           const position =
             typeof cat.position === 'number'
               ? cat.position
-              : (siblings ?? []).reduce((max, c) => Math.max(max, c.position ?? 0), -1) + 1;
+              : state.categories
+                  .filter((c) => c.entity_type === cat.entity_type)
+                  .reduce((max, c) => Math.max(max, c.position ?? 0), -1) + 1;
           const { data: created, error: err } = await supabase
             .from('categories')
             .insert({
@@ -612,66 +596,47 @@ export function HubProvider({ children }: { children: ReactNode }) {
           result.created += 1;
         }
 
-        // refresh local category map for name lookups after inserts
-        const { data: latestCats } = await supabase.from('categories').select('*');
-        const allCats = (latestCats ?? []) as Category[];
-        const resolveCat = (oldId: string | null | undefined, entityType: CategoryEntityType) => {
-          if (!oldId) return null;
-          if (catIdMap.has(oldId)) return catIdMap.get(oldId)!;
-          const fromPayload = categories.find((c) => (c as Category).id === oldId) as
-            | Category
-            | undefined;
-          if (fromPayload) {
-            const match = allCats.find(
-              (c) =>
-                c.entity_type === entityType &&
-                c.name.toLowerCase() === fromPayload.name.toLowerCase(),
-            );
-            return match?.id ?? null;
-          }
-          return null;
-        };
+        const resolveCat = (oldId: string | null | undefined) =>
+          oldId ? (catIdMap.get(oldId) ?? null) : null;
 
         const notes = Array.isArray(data.notes) ? data.notes : [];
         for (const raw of notes) {
           if (!raw || typeof raw !== 'object') continue;
           const note = raw as Note;
           if (!note.title) continue;
-          const existing = state.notes.find(
-            (n) => n.title.toLowerCase() === note.title.toLowerCase(),
-          );
+          const existing = findImportMatch(state.notes, note);
+          const fields = {
+            content_md: note.content_md ?? '',
+            category_id: resolveCat(note.category_id),
+            tags: note.tags ?? [],
+            is_favorite: !!note.is_favorite,
+          };
           if (existing && options.onDuplicate === 'skip') {
+            idMap.set(note.id, existing.id);
             result.skipped += 1;
             continue;
           }
           if (existing && options.onDuplicate === 'replace') {
-            await supabase
+            idMap.set(note.id, existing.id);
+            const { error: err } = await supabase
               .from('notes')
-              .update({
-                content_md: note.content_md ?? '',
-                category_id: resolveCat(note.category_id, 'note'),
-                tags: note.tags ?? [],
-                is_favorite: !!note.is_favorite,
-                updated_at: nowIso(),
-              })
+              .update({ ...fields, title: note.title })
               .eq('id', existing.id);
-            result.replaced += 1;
+            if (err) result.errors.push(`Note “${note.title}”: ${err.message}`);
+            else result.replaced += 1;
             continue;
           }
-          const title =
-            existing && options.onDuplicate === 'keep_both'
-              ? `${note.title} (import)`
-              : note.title;
-          const { error: err } = await supabase.from('notes').insert({
-            user_id: uid,
-            title,
-            content_md: note.content_md ?? '',
-            category_id: resolveCat(note.category_id, 'note'),
-            tags: note.tags ?? [],
-            is_favorite: !!note.is_favorite,
-          });
-          if (err) result.errors.push(`Note “${note.title}”: ${err.message}`);
-          else result.created += 1;
+          const title = existing ? `${note.title} (import)` : note.title;
+          const { data: created, error: err } = await supabase
+            .from('notes')
+            .insert({ user_id: uid, title, ...fields })
+            .select('id')
+            .single();
+          if (err || !created) result.errors.push(`Note “${note.title}”: ${err?.message ?? 'failed'}`);
+          else {
+            idMap.set(note.id, created.id);
+            result.created += 1;
+          }
         }
 
         const snippets = Array.isArray(data.snippets) ? data.snippets : [];
@@ -679,96 +644,110 @@ export function HubProvider({ children }: { children: ReactNode }) {
           if (!raw || typeof raw !== 'object') continue;
           const snippet = raw as Snippet;
           if (!snippet.title) continue;
-          const existing = state.snippets.find(
-            (n) => n.title.toLowerCase() === snippet.title.toLowerCase(),
-          );
+          const existing = findImportMatch(state.snippets, snippet);
+          const fields = {
+            description: snippet.description ?? '',
+            language: snippet.language || 'text',
+            code: snippet.code ?? '',
+            category_id: resolveCat(snippet.category_id),
+            tags: snippet.tags ?? [],
+            is_favorite: !!snippet.is_favorite,
+          };
           if (existing && options.onDuplicate === 'skip') {
+            idMap.set(snippet.id, existing.id);
             result.skipped += 1;
             continue;
           }
           if (existing && options.onDuplicate === 'replace') {
-            await supabase
+            idMap.set(snippet.id, existing.id);
+            const { error: err } = await supabase
               .from('snippets')
-              .update({
-                description: snippet.description ?? '',
-                language: snippet.language || 'text',
-                code: snippet.code ?? '',
-                category_id: resolveCat(snippet.category_id, 'snippet'),
-                tags: snippet.tags ?? [],
-                is_favorite: !!snippet.is_favorite,
-                updated_at: nowIso(),
-              })
+              .update({ ...fields, title: snippet.title })
               .eq('id', existing.id);
-            result.replaced += 1;
+            if (err) result.errors.push(`Snippet “${snippet.title}”: ${err.message}`);
+            else result.replaced += 1;
             continue;
           }
-          const title =
-            existing && options.onDuplicate === 'keep_both'
-              ? `${snippet.title} (import)`
-              : snippet.title;
-          const { error: err } = await supabase.from('snippets').insert({
-            user_id: uid,
-            title,
-            description: snippet.description ?? '',
-            language: snippet.language || 'text',
-            code: snippet.code ?? '',
-            category_id: resolveCat(snippet.category_id, 'snippet'),
-            tags: snippet.tags ?? [],
-            is_favorite: !!snippet.is_favorite,
-          });
-          if (err) result.errors.push(`Snippet “${snippet.title}”: ${err.message}`);
-          else result.created += 1;
+          const title = existing ? `${snippet.title} (import)` : snippet.title;
+          const { data: created, error: err } = await supabase
+            .from('snippets')
+            .insert({ user_id: uid, title, ...fields })
+            .select('id')
+            .single();
+          if (err || !created)
+            result.errors.push(`Snippet “${snippet.title}”: ${err?.message ?? 'failed'}`);
+          else {
+            idMap.set(snippet.id, created.id);
+            result.created += 1;
+          }
         }
 
         const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+        const importedTaskIds = new Map<string, string>();
         for (const raw of tasks) {
           if (!raw || typeof raw !== 'object') continue;
           const task = raw as Task;
           if (!task.title) continue;
-          const existing = state.tasks.find(
-            (t) => t.title.toLowerCase() === task.title.toLowerCase(),
-          );
+          const existing = findImportMatch(state.tasks, task);
+          const status = (task.status || 'todo') as TaskStatus;
+          const fields = {
+            description: task.description ?? '',
+            category_id: resolveCat(task.category_id),
+            status,
+            priority: task.priority || 'medium',
+            due_date: task.due_date ?? null,
+            estimate_minutes: task.estimate_minutes ?? null,
+            archived_at: task.archived_at ?? null,
+            is_favorite: !!task.is_favorite,
+            completed_at:
+              status === 'done' ? (task.completed_at ?? task.updated_at ?? nowIso()) : null,
+          };
           if (existing && options.onDuplicate === 'skip') {
             result.skipped += 1;
             continue;
           }
           if (existing && options.onDuplicate === 'replace') {
-            await supabase
+            importedTaskIds.set(task.id, existing.id);
+            const { error: err } = await supabase
               .from('tasks')
-              .update({
-                description: task.description ?? '',
-                category_id: resolveCat(task.category_id, 'task'),
-                status: task.status || 'todo',
-                priority: task.priority || 'medium',
-                due_date: task.due_date ?? null,
-                estimate_minutes: task.estimate_minutes ?? null,
-                is_favorite: !!task.is_favorite,
-                updated_at: nowIso(),
-              })
+              .update({ ...fields, title: task.title })
               .eq('id', existing.id);
-            result.replaced += 1;
+            if (err) result.errors.push(`Task “${task.title}”: ${err.message}`);
+            else result.replaced += 1;
             continue;
           }
-          const title =
-            existing && options.onDuplicate === 'keep_both'
-              ? `${task.title} (import)`
-              : task.title;
-          const status = (task.status || 'todo') as TaskStatus;
-          const { error: err } = await supabase.from('tasks').insert({
-            user_id: uid,
-            title,
-            description: task.description ?? '',
-            category_id: resolveCat(task.category_id, 'task'),
-            status,
-            priority: task.priority || 'medium',
-            due_date: task.due_date ?? null,
-            estimate_minutes: task.estimate_minutes ?? null,
-            archived_at: null,
-            is_favorite: !!task.is_favorite,
-            completed_at: status === 'done' ? nowIso() : null,
+          const title = existing ? `${task.title} (import)` : task.title;
+          const { data: created, error: err } = await supabase
+            .from('tasks')
+            .insert({ user_id: uid, title, ...fields })
+            .select('id')
+            .single();
+          if (err || !created) result.errors.push(`Task “${task.title}”: ${err?.message ?? 'failed'}`);
+          else {
+            importedTaskIds.set(task.id, created.id);
+            result.created += 1;
+          }
+        }
+
+        // Re-link related notes/snippets for tasks that were created or replaced.
+        const resources = Array.isArray(data.task_resources) ? data.task_resources : [];
+        const byTask = new Map<string, Array<{ resource_type: 'note' | 'snippet'; resource_id: string }>>();
+        for (const raw of resources) {
+          if (!raw || typeof raw !== 'object') continue;
+          const r = raw as TaskResource;
+          const taskId = importedTaskIds.get(r.task_id);
+          const resourceId = idMap.get(r.resource_id);
+          if (!taskId || !resourceId) continue;
+          const list = byTask.get(taskId) ?? [];
+          list.push({ resource_type: r.resource_type, resource_id: resourceId });
+          byTask.set(taskId, list);
+        }
+        for (const [taskId, list] of byTask) {
+          const { error: err } = await supabase.rpc('set_task_resources', {
+            p_task_id: taskId,
+            p_resources: list,
           });
-          if (err) result.errors.push(`Task “${task.title}”: ${err.message}`);
-          else result.created += 1;
+          if (err) result.errors.push(`Task links: ${err.message}`);
         }
 
         await refresh();

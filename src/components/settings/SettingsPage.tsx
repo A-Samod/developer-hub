@@ -147,7 +147,12 @@ export default function SettingsPage() {
         `Import done: ${result.created} created, ${result.replaced} replaced, ${result.skipped} skipped`,
       );
       if (result.errors.length) {
-        toastError(result.errors.slice(0, 2).join('; '));
+        console.error('Import errors', result.errors);
+        toastError(
+          `${result.errors.length} item(s) failed: ${result.errors.slice(0, 2).join('; ')}${
+            result.errors.length > 2 ? ' …(see console)' : ''
+          }`,
+        );
       }
     } catch (err) {
       toastError(err instanceof Error ? err.message : 'Import failed');
@@ -158,9 +163,14 @@ export default function SettingsPage() {
   }
 
   async function seedDefaultsConfirmed() {
-    await hub.seedCategoriesIfEmpty();
-    setConfirmSeed(false);
-    toastSuccess('Default categories added (existing ones kept)');
+    try {
+      await hub.seedCategoriesIfEmpty();
+      toastSuccess('Default categories added (existing ones kept)');
+    } catch (err) {
+      toastError(err instanceof Error ? err.message : 'Could not add default categories');
+    } finally {
+      setConfirmSeed(false);
+    }
   }
 
   async function removeCategoryConfirmed() {
