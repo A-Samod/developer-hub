@@ -1,6 +1,6 @@
 /** Strip light markdown and collapse whitespace for list previews. */
 export function stripMarkdownPreview(md: string, maxLen = 120): string {
-  let s = md
+  const s = md
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')

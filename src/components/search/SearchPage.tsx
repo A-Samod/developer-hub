@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { formatDateTime } from '@/lib/dates';
 import { useHub } from '@/lib/hub/HubProvider';
@@ -17,10 +17,27 @@ const typeLabels: Record<(typeof typeOrder)[number], string> = {
 export default function SearchPage() {
   const hub = useHub();
   const searchParams = useSearchParams();
-  const query = searchParams.get('q') ?? '';
+  const router = useRouter();
+  const urlQuery = searchParams.get('q') ?? '';
+  const [query, setQuery] = useState(urlQuery);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState('');
+  const [allWorkspaces, setAllWorkspaces] = useState(false);
+
+  useEffect(() => {
+    setQuery(urlQuery);
+  }, [urlQuery]);
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      const t = query.trim();
+      if (t === urlQuery.trim()) return;
+      router.replace(t ? `/search?q=${encodeURIComponent(t)}` : '/search', { scroll: false });
+    }, 300);
+    return () => window.clearTimeout(handle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query]);
 
   useEffect(() => {
     const q = query.trim();
@@ -34,7 +51,7 @@ export default function SearchPage() {
       setSearching(true);
       setError('');
       try {
-        const rows = await hub.search(q);
+        const rows = await hub.search(q, { allWorkspaces });
         setResults(rows);
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Search failed');
@@ -45,7 +62,7 @@ export default function SearchPage() {
     }, 200);
     return () => window.clearTimeout(handle);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
+  }, [query, allWorkspaces, hub.workspaceId]);
 
   const grouped = useMemo(() => {
     const map: Record<string, SearchResult[]> = {
@@ -62,10 +79,21 @@ export default function SearchPage() {
   return (
     <div>
       <div className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">Search</h1>
-        <p className="mt-1 text-sm text-[var(--color-muted)]">
-          Use the search bar above. Results update as you type.
-        </p>
+        <h1 className="page-title">Search</h1>
+        <p className="page-subtitle">Find notes, snippets and tasks by title or content.</p>
+        <input
+          autoFocus
+          type="search"
+          className="input mt-4 max-w-xl"
+          placeholder="Search…"
+          aria-label="Search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <label className="mt-3 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={allWorkspaces} onChange={(e) => setAllWorkspaces(e.target.checked)} />
+          Search all workspaces (default: {hub.workspace?.name})
+        </label>
       </div>
 
       {error && (
@@ -76,7 +104,7 @@ export default function SearchPage() {
 
       {!query.trim() && (
         <div className="panel px-5 py-8 text-sm text-[var(--color-muted)]">
-          Type in the header search to find notes, snippets, and tasks.
+          Type above to find notes, snippets, and tasks.
         </div>
       )}
 
@@ -113,6 +141,11 @@ export default function SearchPage() {
                       {item.excerpt}
                     </p>
                     <div className="mt-1 flex flex-wrap gap-2 text-xs text-[var(--color-muted)]">
+                      {allWorkspaces && item.workspace_id && (
+                        <span className="font-medium">
+                          {hub.workspaces.find((w) => w.id === item.workspace_id)?.name}
+                        </span>
+                      )}
                       {item.category_name && <span>{item.category_name}</span>}
                       {item.tags?.slice(0, 3).map((t) => (
                         <span key={t} className="chip">

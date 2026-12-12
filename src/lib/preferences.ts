@@ -15,9 +15,15 @@ export interface DashboardBlocks {
   recentNotes: boolean;
 }
 
+export type ViewMode = 'list' | 'board' | 'grid';
+
 export interface AppPreferences {
   tasksDefaultView: TasksDefaultView;
   dashboardBlocks: DashboardBlocks;
+  /** Hours in a workday — converts "~1d" effort to minutes. */
+  workdayHours: number;
+  /** Remembered layout per page + workspace, e.g. "tasks:<workspaceId>" → "board". */
+  viewModes: Record<string, ViewMode>;
 }
 
 export const PREFS_KEY = 'developer-hub.prefs';
@@ -25,12 +31,14 @@ export const PREFS_KEY = 'developer-hub.prefs';
 export const DEFAULT_PREFERENCES: AppPreferences = {
   tasksDefaultView: 'my_day',
   dashboardBlocks: {
-    quickAdd: true,
+    quickAdd: false,
     pinned: true,
     today: true,
     overdue: true,
     recentNotes: true,
   },
+  workdayHours: 8,
+  viewModes: {},
 };
 
 const VIEW_KEYS: TasksDefaultView[] = [
@@ -53,12 +61,22 @@ function normalize(raw: unknown): AppPreferences {
   return {
     tasksDefaultView: view,
     dashboardBlocks: {
-      quickAdd: blocks.quickAdd ?? true,
+      quickAdd: blocks.quickAdd ?? false,
       pinned: blocks.pinned ?? true,
       today: blocks.today ?? true,
       overdue: blocks.overdue ?? true,
       recentNotes: blocks.recentNotes ?? true,
     },
+    workdayHours:
+      typeof obj.workdayHours === 'number' && obj.workdayHours >= 1 && obj.workdayHours <= 24
+        ? obj.workdayHours
+        : DEFAULT_PREFERENCES.workdayHours,
+    viewModes:
+      obj.viewModes && typeof obj.viewModes === 'object'
+        ? Object.fromEntries(
+            Object.entries(obj.viewModes).filter(([, v]) => v === 'list' || v === 'board' || v === 'grid'),
+          )
+        : {},
   };
 }
 
@@ -98,4 +116,13 @@ export function subscribePreferences(listener: (prefs: AppPreferences) => void):
     window.removeEventListener('storage', onStorage);
     window.removeEventListener('developer-hub:prefs', onCustom);
   };
+}
+
+export function getViewMode(key: string, fallback: ViewMode): ViewMode {
+  return getPreferences().viewModes[key] ?? fallback;
+}
+
+export function setViewMode(key: string, mode: ViewMode): void {
+  const prefs = getPreferences();
+  updatePreferences({ viewModes: { ...prefs.viewModes, [key]: mode } });
 }
