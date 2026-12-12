@@ -10,6 +10,7 @@ type Props = {
   placeholder?: string;
   className?: string;
   allowAll?: boolean;
+  variant?: 'field' | 'toolbar';
 };
 
 /** Project picker for the current workspace. Empty value = no project. */
@@ -19,12 +20,13 @@ export default function ProjectSelect({
   placeholder = 'No project',
   className,
   allowAll = false,
+  variant = 'field',
 }: Props) {
   const hub = useHub();
   const projects = useMemo(() => hub.listProjects(), [hub]);
   const current = value ? hub.getProject(value) : undefined;
   const options = [
-    { value: '', label: allowAll ? 'All projects' : placeholder },
+    { value: '', label: allowAll ? (variant === 'toolbar' ? 'All' : 'All projects') : placeholder },
     ...projects.map((p) => ({ value: p.id, label: p.name, color: p.color })),
     // keep an archived project visible if it's the current value
     ...(current && current.archived_at
@@ -38,6 +40,8 @@ export default function ProjectSelect({
       onChange={onChange}
       options={options}
       className={className}
+      variant={variant}
+      prefix="Project"
     />
   );
 }

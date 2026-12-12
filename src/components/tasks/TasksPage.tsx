@@ -1,23 +1,27 @@
 'use client';
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ProjectSelect from '@/components/projects/ProjectSelect';
 import QuickAdd from '@/components/tasks/QuickAdd';
 import TaskBoard, { type BoardGroup } from '@/components/tasks/TaskBoard';
 import TaskDrawer from '@/components/tasks/TaskDrawer';
+import type { TaskExtras } from '@/components/tasks/TaskMeta';
 import TaskRow from '@/components/tasks/TaskRow';
-import ConfirmBanner from '@/components/ui/ConfirmBanner';
 import LoadMoreButton from '@/components/ui/LoadMoreButton';
 import MultiSelectDropdown from '@/components/ui/MultiSelectDropdown';
 import SelectDropdown from '@/components/ui/SelectDropdown';
 import ViewToggle from '@/components/ui/ViewToggle';
+import { groupTasksByCompletedDay, matchesCompletedBucket, sortByCompletedAtDesc } from '@/lib/completedTasks';
+import { confirmToast } from '@/lib/confirm';
 import {
-  groupTasksByCompletedDay,
-  matchesCompletedBucket,
-  sortByCompletedAtDesc,
-  type CompletedBucket,
-} from '@/lib/completedTasks';
+  completedInRange,
+  DATE_PRESETS,
+  formatRangeLabel,
+  resolveDateRange,
+  scheduledInRange,
+  type DatePreset,
+} from '@/lib/dateRange';
 import { priorityRank, todayDate } from '@/lib/dates';
 import { useHub } from '@/lib/hub/HubProvider';
 import { getPreferences } from '@/lib/preferences';
@@ -41,17 +45,24 @@ import { formatPriority, formatTaskStatus, PRIORITIES, TASK_STATUSES } from '@/t
 type ViewKey = 'my_day' | 'upcoming' | 'in_progress' | 'waiting' | 'all' | 'completed';
 type SortKey = 'smart' | 'priority' | 'updated';
 
+/** Tabs shown above the list (mockup). `in_progress` stays valid as a URL view. */
 const VIEWS: { key: ViewKey; label: string }[] = [
   { key: 'my_day', label: 'My day' },
   { key: 'upcoming', label: 'Upcoming' },
-  { key: 'in_progress', label: 'In progress' },
-  { key: 'waiting', label: 'Waiting' },
+  { key: 'waiting', label: 'On hold' },
   { key: 'all', label: 'All open' },
   { key: 'completed', label: 'Completed' },
 ];
+const VIEW_KEYS: ViewKey[] = ['my_day', 'upcoming', 'in_progress', 'waiting', 'all', 'completed'];
+
+function filesNote(files: number, title: string) {
+  return files
+    ? `“${title}” and its ${files} file${files === 1 ? '' : 's'} are removed. Undo brings back the task without files (and with a new ID).`
+    : `“${title}” is removed. You can undo for a few seconds (it gets a new ID).`;
+}
 
 function isViewKey(v: string | null): v is ViewKey {
-  return !!v && VIEWS.some((x) => x.key === v);
+  return !!v && VIEW_KEYS.includes(v as ViewKey);
 }
 
 /** Smart order: overdue → timed (by time) → due date → priority. */
@@ -98,12 +109,12 @@ export default function TasksPage() {
   const [sort, setSort] = useState<SortKey>('smart');
   const [showFilters, setShowFilters] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
-  const [completedBucket, setCompletedBucket] = useState<CompletedBucket>('all');
+  const [datePreset, setDatePreset] = useState<DatePreset>('any');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [lastSelected, setLastSelected] = useState<string | null>(null);
   const [focusIdx, setFocusIdx] = useState(-1);
-  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
-  const [deleteId, setDeleteId] = useState<string | null>(null);
   const quickAddRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -142,6 +153,12 @@ export default function TasksPage() {
   const project = hub.getProject(projectId);
   const categories = useMemo(() => hub.listCategories('task'), [hub]);
 
+  const dateRange = useMemo(
+    () => resolveDateRange(datePreset, today, dateFrom, dateTo),
+    [datePreset, today, dateFrom, dateTo],
+  );
+  const dateKey = dateRange ? `${dateRange.from}..${dateRange.to}` : '';
+
   const base = useMemo(() => {
     let items = hub.state.tasks.filter((t) => !t.archived_at);
     const q = query.trim().toLowerCase();
@@ -178,6 +195,7 @@ export default function TasksPage() {
         return [];
     }
     if (statuses.length) items = items.filter((t) => statuses.includes(t.status));
+    if (dateRange) items = items.filter((t) => scheduledInRange(t, dateRange));
     items.sort((a, b) => {
       if (sort === 'updated') return b.updated_at.localeCompare(a.updated_at);
       if (sort === 'priority') {
@@ -193,16 +211,16 @@ export default function TasksPage() {
       return smartSort(a, b, today);
     });
     return items;
-  }, [base, view, statuses, sort, today]);
+  }, [base, view, statuses, sort, today, dateRange]);
 
   const completedTasks = useMemo(
-    () => sortByCompletedAtDesc(base.filter((t) => t.status === 'done' && matchesCompletedBucket(t, completedBucket, ''))),
-    [base, completedBucket],
+    () => sortByCompletedAtDesc(base.filter((t) => t.status === 'done' && completedInRange(t, dateRange))),
+    [base, dateRange],
   );
   const showCompletedList = view === 'completed' || (view === 'all' && showCompleted);
   const completedPaging = useLoadMore(
     completedTasks,
-    `${hub.workspaceId}|${view}|${query}|${projectId}|${categoryId}|${completedBucket}`,
+    `${hub.workspaceId}|${view}|${query}|${projectId}|${categoryId}|${priority}|${dateKey}`,
     view === 'completed' ? 15 : 6,
   );
   const completedGroups = useMemo(
@@ -216,11 +234,19 @@ export default function TasksPage() {
     [openTasks, showCompletedList, completedPaging.visibleItems],
   );
 
-  const linkCounts = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const l of hub.state.task_links) m.set(l.task_id, (m.get(l.task_id) ?? 0) + 1);
+  const extrasById = useMemo(() => {
+    const m = new Map<string, TaskExtras>();
+    const get = (id: string) => {
+      let e = m.get(id);
+      if (!e) m.set(id, (e = { links: [], fileCount: 0, resourceCount: 0 }));
+      return e;
+    };
+    for (const l of hub.state.task_links) get(l.task_id).links.push(l);
+    for (const a of hub.state.attachments) if (a.owner_type === 'task') get(a.owner_id).fileCount++;
+    for (const r of hub.state.task_resources) get(r.task_id).resourceCount++;
     return m;
-  }, [hub.state.task_links]);
+  }, [hub.state.task_links, hub.state.attachments, hub.state.task_resources]);
+  const NO_EXTRAS: TaskExtras = { links: [], fileCount: 0, resourceCount: 0 };
 
   async function toggleDone(task: Task, done: boolean) {
     try {
@@ -260,14 +286,24 @@ export default function TasksPage() {
     openTask(copy.id);
   }
 
-  async function confirmDelete() {
-    if (!deleteId) return;
-    const snapshot = hub.getTask(deleteId);
-    await hub.deleteTask(deleteId);
-    setDeleteId(null);
-    if (!snapshot) return;
+  async function deleteTask(task: Task) {
+    const ok = await confirmToast({
+      danger: true,
+      title: `Delete ${hub.taskKey(task)}?`,
+      message: filesNote(hub.state.attachments.filter((a) => a.owner_type === 'task' && a.owner_id === task.id).length, task.title),
+      confirmLabel: 'Delete task',
+    });
+    if (!ok) return;
+    try {
+      await hub.deleteTask(task.id);
+      if (openTaskId === task.id) closeTask();
+    } catch (e) {
+      toastError(e instanceof Error ? e.message : 'Could not delete');
+      return;
+    }
     toastUndo('Task deleted', async () => {
-      const { id: _id, user_id: _u, created_at: _c, updated_at: _up, number: _n, ...rest } = snapshot;
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { id, user_id, created_at, updated_at, number, ...rest } = task;
       await hub.createTask(rest);
       toastSuccess('Task restored (with a new ID)');
     });
@@ -307,6 +343,14 @@ export default function TasksPage() {
 
   async function bulkDelete() {
     const list = selectedTasks;
+    if (list.length === 0) return;
+    const ok = await confirmToast({
+      danger: true,
+      title: `Delete ${list.length} task${list.length === 1 ? '' : 's'}?`,
+      message: 'They are removed permanently. This cannot be undone.',
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
     try {
       for (const t of list) await hub.deleteTask(t.id);
       toastSuccess(`Deleted ${list.length} task${list.length === 1 ? '' : 's'}`);
@@ -314,17 +358,27 @@ export default function TasksPage() {
       toastError(e instanceof Error ? e.message : 'Delete failed');
     } finally {
       setSelected(new Set());
-      setConfirmBulkDelete(false);
     }
   }
 
   // ----- keyboard: n new, / search, j/k move, x select, e/Enter open, c complete -----
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (openTaskId || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const el = document.activeElement as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
-      if (document.querySelector('[role="listbox"],[role="menu"]')) return;
+      if (document.querySelector('[role="listbox"],[role="menu"],[role="alertdialog"]')) return;
+      if (openTaskId) {
+        // With the panel open, j / k step through the list.
+        if (e.key !== 'j' && e.key !== 'k') return;
+        const i = visibleRows.findIndex((t) => t.id === openTaskId);
+        const next = visibleRows[e.key === 'j' ? i + 1 : i - 1];
+        if (next) {
+          e.preventDefault();
+          openTask(next.id);
+        }
+        return;
+      }
       const rows = layout === 'list' ? visibleRows : [];
       const current = rows[focusIdx];
       switch (e.key) {
@@ -386,16 +440,18 @@ export default function TasksPage() {
           taskKey={hub.taskKey(task)}
           category={hub.getCategory(task.category_id)}
           project={projectId ? undefined : hub.getProject(task.project_id)}
-          linkCount={linkCounts.get(task.id) ?? 0}
+          extras={extrasById.get(task.id) ?? NO_EXTRAS}
           workdayHours={prefs.workdayHours}
           onToggleDone={(d) => void toggleDone(task, d)}
           onDuplicate={() => void duplicate(task)}
-          onDelete={() => setDeleteId(task.id)}
+          onDelete={() => void deleteTask(task)}
           onToggleMyDay={task.status === 'done' ? undefined : () => void toggleMyDay(task)}
           onOpen={() => openTask(task.id)}
           selected={selected.has(task.id)}
           onSelect={(on, shift) => select(task, on, shift)}
           focused={idx === focusIdx}
+          active={task.id === openTaskId}
+          dense={!!openTaskId}
           extraMenuItems={[
             {
               label: task.is_favorite ? 'Unpin from Home' : 'Pin to Home',
@@ -407,7 +463,65 @@ export default function TasksPage() {
     });
   }
 
+  const completedToday = useMemo(
+    () => sortByCompletedAtDesc(base.filter((t) => t.status === 'done' && matchesCompletedBucket(t, 'today', ''))),
+    [base],
+  );
+
+  function groupHeader({ label, count, tone, note, action }: { label: string; count?: number; tone?: 'danger'; note?: string; action?: React.ReactNode }) {
+    return (
+      <div
+        className={`flex items-center justify-between gap-3 border-b border-[var(--color-border)] px-4 py-[9px] text-[11px] font-semibold uppercase tracking-[0.08em] ${
+          tone === 'danger'
+            ? 'bg-[#fef7f7] text-[var(--color-danger)] dark:bg-[var(--color-danger-soft)]'
+            : 'bg-[#fafbfc] text-[var(--color-muted)] dark:bg-[var(--color-surface)]'
+        }`}
+      >
+        <span>
+          {label}
+          {count != null ? ` · ${count}` : ''}
+          {note && <span className="font-medium normal-case tracking-normal"> · {note}</span>}
+        </span>
+        {action}
+      </div>
+    );
+  }
+
+  function group({ label, items, tone, note }: { label: string; items: Task[]; tone?: 'danger'; note?: string }, key?: string) {
+    if (!items.length) return null;
+    return (
+      <Fragment key={key}>
+        {groupHeader({ label, count: items.length, tone, note })}
+        <ul>{renderRows(items)}</ul>
+      </Fragment>
+    );
+  }
+
+  function completedToggle({ items, label }: { items: Task[]; label: string }) {
+    if (!items.length) return null;
+    return (
+      <>
+        <div className="flex items-center justify-between bg-[#fafbfc] px-4 py-[9px] text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--color-muted)] dark:bg-[var(--color-surface)]">
+          <span>
+            {label} · {items.length}
+          </span>
+          <button
+            type="button"
+            className="text-[13px] font-medium normal-case tracking-normal text-[var(--color-accent)] hover:underline"
+            onClick={() => setShowCompleted((v) => !v)}
+          >
+            {showCompleted ? 'Hide' : 'Show'}
+          </button>
+        </div>
+        {showCompleted && <ul className="border-t border-[var(--color-border)]">{renderRows(items)}</ul>}
+      </>
+    );
+  }
+
   function renderOpen() {
+    const overdue = openTasks.filter((t) => isTaskOverdue(t, today));
+    const rest = openTasks.filter((t) => !overdue.includes(t));
+
     if (view === 'upcoming') {
       const groups = new Map<string, Task[]>();
       for (const t of openTasks) {
@@ -415,51 +529,55 @@ export default function TasksPage() {
         groups.set(day, [...(groups.get(day) ?? []), t]);
       }
       if (!groups.size) return <Empty text="Nothing scheduled after today." />;
-      return [...groups.entries()].map(([day, items]) => (
-        <section key={day} className="mb-4">
-          <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-muted)]">
-            {shortDay(day)} · {items.length}
-          </h2>
-          <ul className="panel divide-y divide-[var(--color-border)]">{renderRows(items)}</ul>
+      return (
+        <section className="panel mb-4 overflow-hidden">
+          {[...groups.entries()].map(([day, items]) => (
+            group({ label: shortDay(day), items }, day)
+          ))}
         </section>
-      ));
-    }
-    if (!openTasks.length) {
-      return (
-        <Empty
-          text={
-            view === 'my_day'
-              ? 'Nothing for today. Add a task above, or pull one in from Upcoming.'
-              : 'No open tasks match.'
-          }
-        />
       );
     }
+
     if (view === 'my_day') {
-      const timed = openTasks.filter((t) => t.start_time && !isTaskOverdue(t, today));
-      const rest = openTasks.filter((t) => !timed.includes(t));
+      const timed = rest.filter((t) => t.start_time).sort(compareByTime);
+      const untimed = rest.filter((t) => !t.start_time);
+      if (!openTasks.length && !completedToday.length) {
+        return <Empty text="Nothing for today. Add a task above, or pull one in from Upcoming." />;
+      }
       return (
-        <>
-          {timed.length > 0 && (
-            <section className="mb-4">
-              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-muted)]">
-                Scheduled · {timed.length}
-              </h2>
-              <ul className="panel divide-y divide-[var(--color-border)]">{renderRows(timed)}</ul>
-            </section>
-          )}
-          {rest.length > 0 && (
-            <section className="mb-4">
-              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-muted)]">
-                {timed.length ? 'Anytime today' : 'Today'} · {rest.length}
-              </h2>
-              <ul className="panel divide-y divide-[var(--color-border)]">{renderRows(rest)}</ul>
-            </section>
-          )}
-        </>
+        <section className="panel mb-4 overflow-hidden">
+          {group({ label: 'Overdue', items: overdue, tone: 'danger' })}
+          {group({ label: 'Today', items: [...timed, ...untimed], note: timed.length ? 'timed first' : undefined })}
+          {!openTasks.length && <div className="px-4 py-6 text-sm text-[var(--color-muted)]">All done for today.</div>}
+          {completedToggle({ label: 'Completed today', items: completedToday })}
+        </section>
       );
     }
-    return <ul className="panel mb-4 divide-y divide-[var(--color-border)]">{renderRows(openTasks)}</ul>;
+
+    const label = view === 'waiting' ? 'On hold' : view === 'in_progress' ? 'In progress' : 'Open';
+    if (!openTasks.length && view !== 'all') return <Empty text="No open tasks match." />;
+    return (
+      <section className="panel mb-4 overflow-hidden">
+        {group({ label: 'Overdue', items: overdue, tone: 'danger' })}
+        {group({ label, items: rest })}
+        {!openTasks.length && <div className="px-4 py-6 text-sm text-[var(--color-muted)]">No open tasks match.</div>}
+        {view === 'all' && completedTasks.length > 0 && (
+          <>
+            <div className="flex items-center justify-between bg-[#fafbfc] px-4 py-[9px] text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--color-muted)] dark:bg-[var(--color-surface)]">
+              <span>Completed · {completedTasks.length}</span>
+              <button
+                type="button"
+                className="text-[13px] font-medium normal-case tracking-normal text-[var(--color-accent)] hover:underline"
+                onClick={() => setShowCompleted((v) => !v)}
+              >
+                {showCompleted ? 'Hide' : 'Show'}
+              </button>
+            </div>
+            {showCompleted && renderCompleted()}
+          </>
+        )}
+      </section>
+    );
   }
 
   function renderCompleted() {
@@ -468,97 +586,88 @@ export default function TasksPage() {
       <>
         {completedGroups.map((g) => (
           <div key={g.key}>
-            <div className="border-t border-[var(--color-border)] bg-[var(--color-surface)]/60 px-4 py-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--color-muted)]">
-                {g.label} · {g.tasks.length}
-              </h3>
-            </div>
-            <ul className="divide-y divide-[var(--color-border)]">{renderRows(g.tasks)}</ul>
+            {groupHeader({ label: g.label, count: g.tasks.length })}
+            <ul>{renderRows(g.tasks)}</ul>
           </div>
         ))}
-        <div className="border-t border-[var(--color-border)] px-4 py-3">
-          <LoadMoreButton
-            hasMore={completedPaging.hasMore}
-            remaining={completedPaging.remaining}
-            total={completedPaging.total}
-            visibleCount={completedPaging.visibleCount}
-            onLoadMore={completedPaging.loadMore}
-            itemLabel="completed"
-          />
-        </div>
+        {completedPaging.hasMore && (
+          <div className="border-t border-[var(--color-border)] px-4 py-3">
+            <LoadMoreButton
+              hasMore={completedPaging.hasMore}
+              remaining={completedPaging.remaining}
+              total={completedPaging.total}
+              visibleCount={completedPaging.visibleCount}
+              onLoadMore={completedPaging.loadMore}
+              itemLabel="completed"
+            />
+          </div>
+        )}
       </>
     );
   }
 
   if (hub.loading) return <p className="text-sm text-[var(--color-muted)]">Loading tasks…</p>;
 
-  const overdueCount = base.filter((t) => isTaskOverdue(t, today)).length;
-  const nextMeeting = base
-    .filter((t) => isOpen(t) && t.start_time && t.due_date === today && (t.end_time ?? t.start_time ?? '').slice(0, 5) > nowTime())
+  const openAll = base.filter(isOpen);
+  const boardTasks = dateRange
+    ? base.filter((t) => (isOpen(t) ? scheduledInRange(t, dateRange) : t.status === 'done' && completedInRange(t, dateRange)))
+    : base;
+  const overdueCount = openAll.filter((t) => isTaskOverdue(t, today)).length;
+  const blockedCount = openAll.filter((t) => t.status === 'blocked' || !!t.waiting_on).length;
+  const nextMeeting = openAll
+    .filter((t) => t.start_time && isInMyDay(t, today) && !isTaskOverdue(t, today) && (t.end_time ?? t.start_time ?? '').slice(0, 5) > nowTime())
     .sort(compareByTime)[0];
-  const filterCount = Number(!!categoryId) + Number(!!priority) + Number(statuses.length > 0);
+  const filterCount = Number(!!categoryId) + Number(!!priority) + Number(statuses.length > 0) + Number(!!dateRange);
+  const tabCounts: Record<ViewKey, number> = {
+    my_day: openAll.filter((t) => isInMyDay(t, today)).length,
+    upcoming: openAll.filter((t) => isTaskUpcoming(t, today)).length,
+    in_progress: openAll.filter((t) => t.status === 'in_progress').length,
+    waiting: blockedCount,
+    all: openAll.length,
+    completed: base.filter((t) => t.status === 'done').length,
+  };
+
+  const subtitle = (
+    <>
+      {hub.workspace?.name}
+      {layout === 'board' && ' · Board view'} · {openAll.length} open
+      {overdueCount > 0 && <span className="text-[var(--color-danger)]"> · {overdueCount} overdue</span>}
+      {blockedCount > 0 && layout === 'list' && <> · {blockedCount} on hold</>}
+      {nextMeeting && layout === 'list' && <> · next meeting {nextMeeting.start_time?.slice(0, 5)}</>}
+    </>
+  );
+
+  const filtersButton = (
+    <button
+      type="button"
+      className={`btn-secondary btn-sm ${showFilters || filterCount ? '!border-[#c9dafb] !text-[var(--color-accent)]' : ''}`}
+      aria-expanded={showFilters}
+      onClick={() => setShowFilters((v) => !v)}
+    >
+      Filters{filterCount ? ` · ${filterCount}` : ''}
+    </button>
+  );
 
   return (
-    <div>
-      <div className="page-header">
+    <div className={openTaskId ? 'lg:pr-[min(540px,45vw)]' : ''}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
-            {project && <span className="h-3 w-3 rounded-[4px]" style={{ backgroundColor: project.color }} aria-hidden />}
+          <h1 className="page-title flex items-center gap-2">
+            {project && <span className="h-3 w-3 shrink-0 rounded-[3px]" style={{ backgroundColor: project.color }} aria-hidden />}
             <span className="truncate">{project ? project.name : 'Tasks'}</span>
           </h1>
-          <p className="mt-1 text-sm text-[var(--color-muted)]">
-            {hub.workspace?.name} · {base.filter(isOpen).length} open
-            {overdueCount > 0 && <span className="text-[var(--color-danger)]"> · {overdueCount} overdue</span>}
-            {nextMeeting && <> · next {nextMeeting.start_time?.slice(0, 5)} {nextMeeting.title}</>}
-          </p>
+          <p className="page-subtitle">{subtitle}</p>
         </div>
-        <div className="flex items-center gap-2">
-          {project && (
-            <button type="button" className="btn-secondary" onClick={() => setParam({ project: null })}>
-              All projects
-            </button>
-          )}
-          <ViewToggle value={layout === 'grid' ? 'list' : layout} options={['list', 'board']} onChange={setLayout} />
-        </div>
-      </div>
-
-      <QuickAdd
-        ref={quickAddRef}
-        defaults={{
-          project_id: projectId || null,
-          ...(view === 'my_day' && layout === 'list' ? { due_date: today } : {}),
-        }}
-        placeholder={
-          view === 'my_day'
-            ? 'Add to today… e.g. Sprint review 14:00-15:00 @project'
-            : undefined
-        }
-      />
-
-      {layout === 'list' && (
-        <div className="mb-3 flex gap-2 overflow-x-auto pb-1">
-          {VIEWS.map((v) => (
-            <button
-              key={v.key}
-              type="button"
-              className={`shrink-0 ${view === v.key ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setView(v.key)}
-            >
-              {v.label}
-              {v.key === 'my_day' && (
-                <span className="ml-1.5 tabular-nums opacity-70">{base.filter((t) => isInMyDay(t, today)).length}</span>
-              )}
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-        <div className="relative sm:min-w-[14rem] sm:flex-1">
+        <label className="flex w-full items-center gap-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-sm text-[var(--color-muted)] focus-within:border-[var(--color-accent)] focus-within:ring-2 focus-within:ring-[var(--color-accent-soft)] sm:w-auto sm:min-w-[300px]">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="1.8" />
+            <path d="M20 20l-3.5-3.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
           <input
             ref={searchRef}
-            className={`input w-full ${query ? 'pr-10' : ''}`}
-            placeholder="Search tasks or type an ID…  ( / )"
+            className="min-w-0 flex-1 bg-transparent text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)]"
+            placeholder="Search tasks or type an ID…"
+            aria-label="Search tasks"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -573,54 +682,92 @@ export default function TasksPage() {
             }}
           />
           {query && (
-            <button
-              type="button"
-              className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-sm text-[var(--color-muted)] hover:bg-[var(--color-surface)]"
-              aria-label="Clear search"
-              onClick={() => setQuery('')}
-            >
+            <button type="button" className="text-xs hover:text-[var(--color-ink)]" aria-label="Clear search" onClick={() => setQuery('')}>
               ✕
             </button>
           )}
+        </label>
+      </div>
+
+      <QuickAdd
+        ref={quickAddRef}
+        defaults={{
+          project_id: projectId || null,
+          ...(view === 'my_day' && layout === 'list' ? { due_date: today } : {}),
+        }}
+        placeholder={view === 'my_day' && layout === 'list' ? 'Add to today… e.g. Sprint review 14:00-15:00 @project' : undefined}
+      />
+
+      {layout === 'list' ? (
+        <div className="mb-4 flex flex-wrap items-center gap-x-1 gap-y-2 border-b border-[var(--color-border)]">
+          <div className="-mb-px flex max-w-full gap-1 overflow-x-auto" role="tablist" aria-label="Task views">
+            {VIEWS.map((v) => {
+              const on = view === v.key || (v.key === 'all' && view === 'in_progress');
+              return (
+                <button
+                  key={v.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  className={`shrink-0 border-b-2 px-3 py-2.5 text-sm transition ${
+                    on
+                      ? 'border-[var(--color-accent)] font-semibold text-[var(--color-accent)]'
+                      : 'border-transparent font-medium text-[var(--color-chip-text)] hover:text-[var(--color-ink)]'
+                  }`}
+                  onClick={() => setView(v.key)}
+                >
+                  {v.label} <span className="font-medium tabular-nums text-[var(--color-muted)]">{tabCounts[v.key]}</span>
+                </button>
+              );
+            })}
+          </div>
+          <span className="flex-1" />
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            <ViewToggle value="list" options={['list', 'board']} onChange={setLayout} />
+            <ProjectSelect variant="toolbar" allowAll value={projectId} onChange={(v) => setParam({ project: v || null })} />
+            {view !== 'completed' && (
+              <SelectDropdown
+                aria-label="Sort"
+                variant="toolbar"
+                prefix="Sort"
+                value={sort}
+                onChange={(v) => setSort(v as SortKey)}
+                options={[
+                  { value: 'smart', label: 'Due' },
+                  { value: 'priority', label: 'Priority' },
+                  { value: 'updated', label: 'Updated' },
+                ]}
+              />
+            )}
+            {filtersButton}
+          </div>
         </div>
-        <button
-          type="button"
-          className={showFilters || filterCount ? 'btn-primary' : 'btn-secondary'}
-          onClick={() => setShowFilters((v) => !v)}
-        >
-          Filters{filterCount ? ` · ${filterCount}` : ''}
-        </button>
-        {layout === 'board' ? (
+      ) : (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <ViewToggle value="board" options={['list', 'board']} onChange={setLayout} />
           <SelectDropdown
             aria-label="Group board by"
+            variant="toolbar"
+            prefix="Group"
             value={boardGroup}
             onChange={(v) => setBoardGroup(v as BoardGroup)}
             options={[
-              { value: 'status', label: 'Group: Status' },
-              { value: 'project', label: 'Group: Project' },
+              { value: 'status', label: 'Status' },
+              { value: 'project', label: 'Project' },
             ]}
           />
-        ) : (
-          view !== 'completed' && (
-            <SelectDropdown
-              aria-label="Sort"
-              value={sort}
-              onChange={(v) => setSort(v as SortKey)}
-              options={[
-                { value: 'smart', label: 'Sort: Smart' },
-                { value: 'priority', label: 'Sort: Priority' },
-                { value: 'updated', label: 'Sort: Updated' },
-              ]}
-            />
-          )
-        )}
-      </div>
+          <ProjectSelect variant="toolbar" allowAll value={projectId} onChange={(v) => setParam({ project: v || null })} />
+          {filtersButton}
+          <span className="flex-1" />
+          <span className="hidden text-xs text-[var(--color-muted)] md:inline">Drag a card to change its status</span>
+        </div>
+      )}
 
       {showFilters && (
         <div className="filter-bar mb-4">
-          {!projectId && <ProjectSelect value="" onChange={(v) => setParam({ project: v || null })} allowAll />}
           <SelectDropdown
             aria-label="Category"
+            className="sm:w-52"
             value={categoryId}
             onChange={setCategoryId}
             options={[
@@ -630,6 +777,7 @@ export default function TasksPage() {
           />
           <SelectDropdown
             aria-label="Priority"
+            className="sm:w-44"
             value={priority}
             onChange={setPriority}
             options={[{ value: '', label: 'All priorities' }, ...PRIORITIES.map((p) => ({ value: p, label: formatPriority(p) }))]}
@@ -646,27 +794,54 @@ export default function TasksPage() {
               }))}
             />
           )}
-          {view === 'completed' && (
-            <SelectDropdown
-              aria-label="Completed when"
-              value={completedBucket}
-              onChange={(v) => setCompletedBucket(v as CompletedBucket)}
-              options={[
-                { value: 'all', label: 'Any time' },
-                { value: 'today', label: 'Today' },
-                { value: 'yesterday', label: 'Yesterday' },
-                { value: 'week', label: 'This week' },
-              ]}
-            />
+          <SelectDropdown
+            aria-label={view === 'completed' ? 'Completed date' : 'Scheduled date'}
+            className="sm:w-48"
+            value={datePreset}
+            onChange={(v) => setDatePreset(v as DatePreset)}
+            options={DATE_PRESETS.map((p) => ({
+              value: p.value,
+              label: p.value === 'any' ? p.label : `${view === 'completed' ? 'Completed' : 'Scheduled'}: ${p.label}`,
+            }))}
+          />
+          {datePreset === 'custom' && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <input
+                type="date"
+                aria-label="From date"
+                className="input w-auto"
+                value={dateFrom}
+                max={dateTo || undefined}
+                onChange={(e) => setDateFrom(e.target.value)}
+              />
+              <span className="text-[var(--color-muted)]">to</span>
+              <input
+                type="date"
+                aria-label="To date"
+                className="input w-auto"
+                value={dateTo}
+                min={dateFrom || undefined}
+                onChange={(e) => setDateTo(e.target.value)}
+              />
+            </div>
+          )}
+          {dateRange && (
+            <span className="text-xs text-[var(--color-muted)]">
+              {view === 'completed' ? 'Completed' : 'Scheduled'} {formatRangeLabel(dateRange)}
+              {view !== 'completed' && ' · undated tasks hidden'}
+            </span>
           )}
           {filterCount > 0 && (
             <button
               type="button"
-              className="btn-secondary"
+              className="btn-ghost btn-sm"
               onClick={() => {
                 setCategoryId('');
                 setPriority('');
                 setStatuses([]);
+                setDatePreset('any');
+                setDateFrom('');
+                setDateTo('');
               }}
             >
               Clear filters
@@ -675,34 +850,26 @@ export default function TasksPage() {
         </div>
       )}
 
-      {deleteId && (
-        <ConfirmBanner
-          danger
-          title="Delete this task?"
-          message="This permanently removes the task. You can Undo from the toast for a short time."
-          confirmLabel="Delete task"
-          onConfirm={() => void confirmDelete()}
-          onCancel={() => setDeleteId(null)}
-        />
-      )}
 
       {selected.size > 0 && (
-        <div className="sticky top-14 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--color-accent)] bg-[var(--color-panel)] px-3 py-2 shadow-md lg:top-16">
+        <div className="sticky top-2 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--color-accent)] bg-[var(--color-panel)] px-3 py-2 shadow-md max-lg:top-16">
           <span className="text-sm font-medium">{selected.size} selected</span>
-          <button type="button" className="btn-secondary min-h-8 px-3 py-1 text-xs" onClick={() => void bulk({ status: 'done' }, 'Completed')}>
+          <button type="button" className="btn-secondary btn-sm" onClick={() => void bulk({ status: 'done' }, 'Completed')}>
             ✓ Complete
           </button>
-          <button type="button" className="btn-secondary min-h-8 px-3 py-1 text-xs" onClick={() => void bulk({ due_date: today, start_date: null }, 'Moved to today')}>
+          <button type="button" className="btn-secondary btn-sm" onClick={() => void bulk({ due_date: today, start_date: null }, 'Moved to today')}>
             Today
           </button>
           <SelectDropdown
             aria-label="Set priority"
+            variant="toolbar"
             value=""
             onChange={(v) => v && void bulk({ priority: v as Priority }, `Priority ${formatPriority(v)}`)}
             options={[{ value: '', label: 'Priority…' }, ...PRIORITIES.map((p) => ({ value: p, label: formatPriority(p) }))]}
           />
           <SelectDropdown
             aria-label="Move to project"
+            variant="toolbar"
             value=""
             onChange={(v) => v && void bulk({ project_id: v === 'none' ? null : v }, 'Project set')}
             options={[
@@ -711,66 +878,30 @@ export default function TasksPage() {
               ...hub.listProjects().map((p) => ({ value: p.id, label: p.name, color: p.color })),
             ]}
           />
-          <button type="button" className="btn-secondary min-h-8 px-3 py-1 text-xs text-[var(--color-danger)]" onClick={() => setConfirmBulkDelete(true)}>
+          <button type="button" className="btn-ghost btn-sm text-[var(--color-danger)]" onClick={() => void bulkDelete()}>
             Delete…
           </button>
-          <button type="button" className="ml-auto text-xs text-[var(--color-muted)] hover:text-[var(--color-ink)]" onClick={() => setSelected(new Set())}>
-            Clear (Esc)
+          <button type="button" className="btn-ghost btn-sm ml-auto" onClick={() => setSelected(new Set())}>
+            Clear
           </button>
         </div>
       )}
-      {confirmBulkDelete && (
-        <ConfirmBanner
-          danger
-          title={`Delete ${selected.size} tasks?`}
-          message="They are removed permanently. This cannot be undone."
-          confirmLabel="Delete tasks"
-          onConfirm={() => void bulkDelete()}
-          onCancel={() => setConfirmBulkDelete(false)}
-        />
-      )}
 
       {layout === 'board' ? (
-        <TaskBoard tasks={base} group={boardGroup} onOpen={openTask} />
+        <TaskBoard
+          tasks={boardTasks}
+          group={boardGroup}
+          onOpen={openTask}
+          extras={extrasById}
+          onShowCompleted={() => {
+            setLayout('list');
+            setView('completed');
+          }}
+        />
+      ) : view === 'completed' ? (
+        <section className="panel mb-4 overflow-hidden">{renderCompleted()}</section>
       ) : (
-        <>
-          {view !== 'completed' && renderOpen()}
-
-          {view === 'all' && (
-            <div className="panel overflow-hidden">
-              <div className="flex items-center justify-between gap-3 px-4 py-3">
-                <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--color-muted)]">
-                  Completed · {completedTasks.length}
-                </h2>
-                <button
-                  type="button"
-                  className="btn-secondary min-h-8 px-3 py-1.5 text-xs"
-                  onClick={() => setShowCompleted((v) => !v)}
-                >
-                  {showCompleted ? 'Hide' : 'Show'}
-                </button>
-              </div>
-              {showCompleted && renderCompleted()}
-            </div>
-          )}
-
-          {view === 'completed' && (
-            <div className="panel overflow-hidden">
-              <div className="px-4 py-3">
-                <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--color-muted)]">
-                  Completed · {completedTasks.length}
-                </h2>
-                <p className="mt-1 text-xs text-[var(--color-muted)]">Newest first · grouped by completion day</p>
-              </div>
-              {renderCompleted()}
-            </div>
-          )}
-
-          <p className="mt-4 hidden text-xs text-[var(--color-muted)] lg:block">
-            Keys: <kbd>n</kbd> new · <kbd>/</kbd> search · <kbd>j</kbd>/<kbd>k</kbd> move · <kbd>x</kbd> select ·{' '}
-            <kbd>e</kbd> open · <kbd>c</kbd> complete · <kbd>⌘K</kbd> commands
-          </p>
-        </>
+        renderOpen()
       )}
 
       {openTaskId && <TaskDrawer taskId={openTaskId} onClose={closeTask} />}

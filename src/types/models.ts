@@ -192,7 +192,7 @@ export const PRIORITY_LABELS: Record<Priority, string> = {
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   todo: 'Todo',
   in_progress: 'In progress',
-  blocked: 'Blocked',
+  blocked: 'On hold',
   done: 'Done',
   cancelled: 'Cancelled',
 };

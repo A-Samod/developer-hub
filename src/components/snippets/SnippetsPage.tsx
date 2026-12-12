@@ -7,13 +7,13 @@ import CodeBlock from '@/components/markdown/CodeBlock';
 import ProjectChip from '@/components/projects/ProjectChip';
 import ProjectSelect from '@/components/projects/ProjectSelect';
 import CopyCodeButton from '@/components/snippets/CopyCodeButton';
-import ConfirmBanner from '@/components/ui/ConfirmBanner';
+import { confirmToast } from '@/lib/confirm';
 import RowOverflowMenu from '@/components/ui/RowOverflowMenu';
 import ViewToggle from '@/components/ui/ViewToggle';
 import LoadMoreButton from '@/components/ui/LoadMoreButton';
 import SelectDropdown from '@/components/ui/SelectDropdown';
 import { useHub } from '@/lib/hub/HubProvider';
-import { toastSuccess, toastUndo } from '@/lib/toast';
+import { toastError, toastSuccess, toastUndo } from '@/lib/toast';
 import { useLoadMore } from '@/lib/useLoadMore';
 import { useViewMode } from '@/lib/useViewMode';
 import { formatSnippetLanguage, SNIPPET_LANGUAGES } from '@/types/models';
@@ -31,7 +31,6 @@ export default function SnippetsPage() {
   const [layout, setLayout] = useViewMode('snippets', 'grid');
   const [expanded, setExpanded] = useState<string | null>(null);
   const [sort, setSort] = useState<SortKey>('updated');
-  const [deleteId, setDeleteId] = useState<string | null>(null);
 
   const hasFilters = Boolean(query.trim() || language || categoryId || favoritesOnly || projectId);
 
@@ -67,11 +66,21 @@ export default function SnippetsPage() {
     visibleCount,
   } = useLoadMore(snippets, filterKey);
 
-  async function confirmDelete() {
-    if (!deleteId) return;
-    const snapshot = hub.getSnippet(deleteId);
-    await hub.deleteSnippet(deleteId);
-    setDeleteId(null);
+  async function confirmDelete(id: string) {
+    const snapshot = hub.getSnippet(id);
+    const ok = await confirmToast({
+      danger: true,
+      title: snapshot ? `Delete “${snapshot.title}”?` : 'Delete this snippet?',
+      message: 'The snippet is removed. You can undo for a few seconds.',
+      confirmLabel: 'Delete snippet',
+    });
+    if (!ok) return;
+    try {
+      await hub.deleteSnippet(id);
+    } catch (e) {
+      toastError(e instanceof Error ? e.message : 'Could not delete');
+      return;
+    }
     if (!snapshot) return;
     toastUndo('Snippet deleted', async () => {
       await hub.createSnippet({
@@ -95,77 +104,72 @@ export default function SnippetsPage() {
 
   return (
     <div>
-      <div className="page-header">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Snippets</h1>
-          <p className="mt-1 text-sm text-[var(--color-muted)]">
-            Reusable commands and code with one-click copy
-          </p>
+          <h1 className="page-title">Snippets</h1>
+          <p className="page-subtitle">{hub.workspace?.name} · reusable commands, scripts and prompts</p>
         </div>
-        <Link href="/snippets/new" className="btn-primary w-full sm:w-auto">
+        <Link href="/snippets/new" className="btn-primary">
           New snippet
         </Link>
       </div>
 
-      <div className="filter-bar">
-        <input
-          className="input"
-          placeholder="Search snippets…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <label className="flex min-w-[220px] flex-[1_1_240px] items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 text-sm text-[var(--color-muted)] focus-within:border-[var(--color-accent)] focus-within:ring-2 focus-within:ring-[var(--color-accent-soft)]">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="1.8" />
+            <path d="M20 20l-3.5-3.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+          <input
+            className="min-w-0 flex-1 bg-transparent py-2 text-[var(--color-ink)] outline-none placeholder:text-[var(--color-muted)]"
+            placeholder="Search snippets…"
+            aria-label="Search snippets"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
         <SelectDropdown
           aria-label="Language"
+          variant="toolbar"
+          prefix="Language"
           value={language}
           onChange={setLanguage}
           options={[
-            { value: '', label: 'All languages' },
-            ...SNIPPET_LANGUAGES.map((lang) => ({
-              value: lang,
-              label: formatSnippetLanguage(lang),
-            })),
+            { value: '', label: 'All' },
+            ...SNIPPET_LANGUAGES.map((lang) => ({ value: lang, label: formatSnippetLanguage(lang) })),
           ]}
         />
-        <ProjectSelect value={projectId} onChange={setProjectId} allowAll />
+        <ProjectSelect variant="toolbar" value={projectId} onChange={setProjectId} allowAll />
         <SelectDropdown
           aria-label="Category"
+          variant="toolbar"
+          prefix="Category"
           value={categoryId}
           onChange={setCategoryId}
-          options={[
-            { value: '', label: 'All categories' },
-            ...categories.map((c) => ({ value: c.id, label: c.name, color: c.color })),
-          ]}
+          options={[{ value: '', label: 'All' }, ...categories.map((c) => ({ value: c.id, label: c.name, color: c.color }))]}
         />
         <SelectDropdown
           aria-label="Sort"
+          variant="toolbar"
+          prefix="Sort"
           value={sort}
           onChange={(v) => setSort(v as SortKey)}
           options={[
-            { value: 'updated', label: 'Recently updated' },
-            { value: 'title', label: 'Title A–Z' },
+            { value: 'updated', label: 'Updated' },
+            { value: 'title', label: 'Title' },
           ]}
         />
         <button
           type="button"
-          className={favoritesOnly ? 'btn-primary' : 'btn-secondary'}
+          className={`btn-secondary btn-sm ${favoritesOnly ? '!border-[#c9dafb] !text-[var(--color-accent)]' : ''}`}
           aria-pressed={favoritesOnly}
           onClick={() => setFavoritesOnly((v) => !v)}
         >
           ★ Favorites
         </button>
-        <ViewToggle value={layout} options={['grid', 'list']} onChange={setLayout} />
+        <ViewToggle value={layout === 'board' ? 'grid' : layout} options={['list', 'grid']} onChange={setLayout} />
       </div>
 
-      {deleteId && (
-        <ConfirmBanner
-          danger
-          title="Delete this snippet?"
-          message="This permanently removes the snippet. You can Undo from the toast for a short time."
-          confirmLabel="Delete snippet"
-          onConfirm={() => void confirmDelete()}
-          onCancel={() => setDeleteId(null)}
-        />
-      )}
 
       {hub.state.snippets.length === 0 ? (
         <div className="panel px-5 py-10 text-center">
@@ -232,7 +236,7 @@ export default function SnippetsPage() {
                               if (copy) toastSuccess('Snippet duplicated');
                             },
                           },
-                          { label: 'Delete…', onClick: () => setDeleteId(snippet.id), danger: true },
+                          { label: 'Delete…', onClick: () => void confirmDelete(snippet.id), danger: true },
                         ]}
                       />
                     </div>
@@ -246,7 +250,7 @@ export default function SnippetsPage() {
               })}
             </ul>
           ) : (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fill,minmax(290px,1fr))]">
             {visibleSnippets.map((snippet) => {
               const cat = categories.find((c) => c.id === snippet.category_id);
               return (
@@ -262,7 +266,7 @@ export default function SnippetsPage() {
                     const copy = await hub.duplicateSnippet(snippet.id);
                     if (copy) toastSuccess('Snippet duplicated');
                   }}
-                  onDelete={() => setDeleteId(snippet.id)}
+                  onDelete={() => void confirmDelete(snippet.id)}
                 />
               );
             })}

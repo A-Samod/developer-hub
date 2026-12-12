@@ -50,6 +50,6 @@ export function standupMarkdown(s: Standup, key: (t: Task) => string): string {
   return [
     section(s.doneLabel, s.done),
     section('Today', s.today, true),
-    section('Blockers', s.blocked),
+    section('On hold', s.blocked),
   ].join('\n\n');
 }

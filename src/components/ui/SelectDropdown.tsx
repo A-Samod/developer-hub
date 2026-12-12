@@ -15,6 +15,10 @@ type Props = {
   placeholder?: string;
   className?: string;
   'aria-label'?: string;
+  /** "toolbar": compact button like "Project: All ▾" (mockup filter buttons). */
+  variant?: 'field' | 'toolbar';
+  /** Shown before the value in the toolbar variant, e.g. "Project". */
+  prefix?: string;
 };
 
 export default function SelectDropdown({
@@ -24,7 +28,10 @@ export default function SelectDropdown({
   placeholder = 'Select…',
   className = '',
   'aria-label': ariaLabel,
+  variant = 'field',
+  prefix,
 }: Props) {
+  const toolbar = variant === 'toolbar';
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const listId = useId();
@@ -50,7 +57,11 @@ export default function SelectDropdown({
     <div ref={rootRef} className={`relative ${className}`}>
       <button
         type="button"
-        className="input flex w-full items-center justify-between gap-2 text-left"
+        className={
+          toolbar
+            ? `btn-secondary btn-sm max-w-[16rem] justify-between ${value ? 'text-[var(--color-ink)]' : 'text-[var(--color-chip-text)]'}`
+            : 'input flex w-full items-center justify-between gap-2 text-left'
+        }
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -64,7 +75,10 @@ export default function SelectDropdown({
               style={{ background: selected.color }}
             />
           )}
-          <span className="truncate">{selected?.label ?? placeholder}</span>
+          <span className="truncate">
+            {toolbar && prefix ? `${prefix}: ` : ''}
+            {selected?.label ?? placeholder}
+          </span>
         </span>
         <span className="shrink-0 text-[var(--color-muted)]" aria-hidden>
           ▾
@@ -75,7 +89,7 @@ export default function SelectDropdown({
         <ul
           id={listId}
           role="listbox"
-          className="absolute left-0 right-0 z-40 mt-1 max-h-60 overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] py-1 shadow-lg"
+          className={`absolute left-0 z-40 mt-1 max-h-60 ${toolbar ? 'min-w-[12rem]' : 'right-0'} overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] py-1 shadow-lg`}
         >
           {options.map((opt) => {
             const active = opt.value === value;

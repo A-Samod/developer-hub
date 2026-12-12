@@ -91,18 +91,39 @@ const QuickAdd = forwardRef<
     }
   }
 
+  const CHIP_TONE: Record<string, string> = {
+    Project: 'bg-[#e0f2fe] text-[#0369a1] dark:bg-[#0c2a3d] dark:text-[#7dd3fc]',
+    Category: 'bg-[#fff1e6] text-[#c2410c] dark:bg-[#3a2212] dark:text-[#fdba74]',
+    Priority: 'bg-[#fff4e5] text-[#9a4a00] dark:bg-[#3a2a12] dark:text-[#fcd34d]',
+  };
+  const targetWs = hub.workspaces.find((w) => w.id === (parsed.workspaceId ?? hub.workspaceId));
+  const nextKey = targetWs ? `${targetWs.task_prefix}-${targetWs.next_task_number}` : '';
+
   return (
-    <div className="panel mb-4 p-3">
+    <section
+      aria-label="Quick add"
+      className="mb-4 rounded-xl border-[1.5px] border-[var(--color-border)] bg-[var(--color-panel)] px-4 py-3 transition focus-within:border-[var(--color-accent)] focus-within:shadow-[0_0_0_4px_var(--color-accent-soft)]"
+    >
       <div className="flex items-center gap-2">
-        <span className="pl-1 text-lg leading-none text-[var(--color-muted)]" aria-hidden>
-          +
-        </span>
+        <label htmlFor="quick-add" className="section-label flex-1 !text-[var(--color-accent)]">
+          Quick add
+        </label>
+        <button
+          type="button"
+          className="text-xs text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+          onClick={() => setShowHelp((v) => !v)}
+          aria-expanded={showHelp}
+        >
+          {showHelp ? 'Hide syntax' : 'Syntax'}
+        </button>
+      </div>
+      <div className="flex items-center gap-2">
         <input
+          id="quick-add"
           ref={ref}
-          className="min-w-0 flex-1 bg-transparent py-1.5 text-sm outline-none"
+          className="min-w-0 flex-1 bg-transparent py-[7px] text-base font-medium outline-none placeholder:font-normal placeholder:text-[var(--color-muted)]"
           placeholder={placeholder ?? 'Add a task… e.g. Fix parser @project #bug !high fri 14:00-15:00 ~2h'}
           value={text}
-          aria-label="Quick add task"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
@@ -117,26 +138,28 @@ const QuickAdd = forwardRef<
         />
         <button
           type="button"
-          className="hidden rounded-md px-2 py-1 text-xs text-[var(--color-muted)] hover:text-[var(--color-ink)] sm:inline"
-          onClick={() => setShowHelp((v) => !v)}
-          aria-expanded={showHelp}
+          className="btn-primary btn-sm sm:hidden"
+          disabled={!parsed.title || busy}
+          onClick={() => void submit()}
         >
-          Syntax
-        </button>
-        <button type="button" className="btn-primary min-h-8 px-3 py-1 text-xs" disabled={!parsed.title || busy} onClick={() => void submit()}>
           Add
         </button>
       </div>
-      {text && (chips.length > 0 || parsed.title !== text.trim()) && (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-[var(--color-border)] pt-2">
-          <span className="text-xs text-[var(--color-muted)]">
-            Title: <span className="font-medium text-[var(--color-ink)]">{parsed.title || '—'}</span>
-          </span>
+      {text.trim() && (
+        <div className="flex flex-wrap items-center gap-2">
           {chips.map((c) => (
-            <span key={c.label} className="rounded-md bg-[var(--color-accent-soft)] px-1.5 py-0.5 text-xs text-[var(--color-accent)]">
+            <span
+              key={c.label}
+              className={`rounded-full px-[9px] py-[3px] text-xs font-medium ${
+                CHIP_TONE[c.label] ?? 'bg-[var(--color-chip)] text-[var(--color-chip-text)]'
+              }`}
+            >
               {c.label} · {c.value}
             </span>
           ))}
+          <span className="ml-auto hidden text-xs text-[var(--color-muted)] sm:inline">
+            {parsed.title ? `Enter to add${nextKey ? ` as ${nextKey}` : ''}` : 'Type a title'}
+          </span>
         </div>
       )}
       {showHelp && (
@@ -158,7 +181,7 @@ const QuickAdd = forwardRef<
           ))}
         </div>
       )}
-    </div>
+    </section>
   );
 });
 

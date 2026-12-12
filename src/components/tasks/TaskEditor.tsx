@@ -1,5 +1,6 @@
 'use client';
 
+import { confirmToast } from '@/lib/confirm';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AttachmentsPanel from '@/components/attachments/AttachmentsPanel';
 import MarkdownEditor from '@/components/markdown/MarkdownEditor';
@@ -13,13 +14,14 @@ import {
   addDays,
   calendarDateInAppTz,
   dateToCompletedAtIso,
+  formatDate,
   formatDateTime,
   todayDate,
 } from '@/lib/dates';
 import { branchName } from '@/lib/gitLinks';
 import { useHub } from '@/lib/hub/HubProvider';
 import { RECURRENCE_OPTIONS, recurrenceKey } from '@/lib/recurrence';
-import { effortLabel, parseEffort, validateSchedule } from '@/lib/schedule';
+import { effortLabel, isTaskOverdue, parseEffort, validateSchedule } from '@/lib/schedule';
 import { newSubtaskId } from '@/lib/taskSubtasks';
 import { toastError, toastSuccess } from '@/lib/toast';
 import { usePreferences } from '@/lib/usePreferences';
@@ -36,11 +38,18 @@ type TextDraft = {
 };
 
 const LINK_ICONS: Record<TaskLink['kind'], string> = {
-  pull_request: 'PR',
-  branch: '⑂',
-  commit: '#',
+  pull_request: '⇅',
+  branch: '⎇',
+  commit: '◦',
   issue: '!',
   url: '↗',
+};
+const LINK_KIND_LABEL: Record<TaskLink['kind'], string> = {
+  pull_request: 'PR',
+  branch: 'branch',
+  commit: 'commit',
+  issue: 'issue',
+  url: 'link',
 };
 
 function scheduleOf(task: Task): Schedule {
@@ -79,10 +88,13 @@ export default function TaskEditor({
   task,
   onDeleted,
   variant = 'page',
+  headerActions,
 }: {
   task: Task;
   onDeleted?: () => void;
   variant?: 'page' | 'drawer';
+  /** Buttons at the right of the header bar (drawer: expand / close). */
+  headerActions?: React.ReactNode;
 }) {
   const hub = useHub();
   const prefs = usePreferences();
@@ -214,7 +226,13 @@ export default function TaskEditor({
   }
 
   async function remove() {
-    if (!window.confirm(`Delete ${key} “${task.title}”? This cannot be undone.`)) return;
+    const ok = await confirmToast({
+      danger: true,
+      title: `Delete ${key}?`,
+      message: `“${task.title}” is removed permanently. This cannot be undone.`,
+      confirmLabel: 'Delete task',
+    });
+    if (!ok) return;
     try {
       await hub.deleteTask(task.id);
       toastSuccess('Task deleted');
@@ -230,368 +248,377 @@ export default function TaskEditor({
   const otherWorkspaces = hub.workspaces.filter((w) => w.id !== task.workspace_id);
   const subDone = task.subtasks.filter((s) => s.done).length;
 
+  const ws = hub.workspaces.find((w) => w.id === task.workspace_id);
+  const overdue = !done && isTaskOverdue(task);
+  const [showLinkInput, setShowLinkInput] = useState(false);
+  const fieldLabel = 'mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--color-muted)]';
+  const boxTitle = 'text-[13px] font-semibold';
+
   const statusText =
     saveState === 'saving'
       ? 'Saving…'
       : saveState === 'error'
         ? 'Not saved'
         : saveState === 'saved'
-          ? 'Saved'
+          ? '✓ Saved'
           : `Updated ${formatDateTime(task.updated_at)}`;
 
   return (
-    <div className="grid gap-5">
-      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-muted)]">
-        <span className="rounded-md bg-[var(--color-chip)] px-1.5 py-0.5 font-mono font-semibold text-[var(--color-ink)]">
-          {key}
+    <div className="flex flex-col">
+      <div
+        className={`flex items-center gap-2 border-b border-[var(--color-border)] text-xs text-[var(--color-muted)] ${
+          variant === 'drawer' ? 'sticky top-0 z-10 bg-[var(--color-panel)] px-5 py-3' : 'mb-5 pb-3'
+        }`}
+      >
+        <span className="font-mono text-[var(--color-chip-text)]">{key}</span>
+        <span className="min-w-0 truncate">
+          · {ws?.name}
+          {project ? ` / ${project.name}` : ''}
         </span>
-        {project && <span>· {project.name}</span>}
-        <span aria-live="polite" className={saveState === 'error' ? 'text-[var(--color-danger)]' : ''}>
-          · {statusText}
+        <span className="flex-1" />
+        <span
+          aria-live="polite"
+          className={`shrink-0 ${
+            saveState === 'error' ? 'text-[var(--color-danger)]' : saveState === 'saved' ? 'text-[var(--color-success)]' : ''
+          }`}
+        >
+          {statusText}
         </span>
-        <span className="ml-auto flex gap-1.5">
+        {headerActions}
+      </div>
+
+      <div className={`flex flex-col gap-5 ${variant === 'drawer' ? 'p-5' : ''}`}>
+        <div className="flex items-start gap-3">
+          <textarea
+            className={`min-w-0 flex-1 resize-none bg-transparent font-semibold leading-[1.3] outline-none ${
+              variant === 'drawer' ? 'text-xl' : 'text-2xl'
+            }`}
+            rows={Math.min(4, Math.max(1, Math.ceil(draft.title.length / (variant === 'drawer' ? 40 : 60))))}
+            value={draft.title}
+            aria-label="Title"
+            placeholder="Task title"
+            onChange={(e) => edit({ title: e.target.value.replace(/\n/g, ' ') })}
+            onBlur={() => void flush()}
+          />
           {!done ? (
-            <button
-              type="button"
-              className="btn-secondary min-h-8 px-3 py-1 text-xs"
-              onClick={() => void saveNow({ status: 'done' }, 'Task completed')}
-            >
+            <button type="button" className="btn-secondary btn-sm shrink-0" onClick={() => void saveNow({ status: 'done' }, 'Task completed')}>
               ✓ Mark done
             </button>
           ) : (
-            <button
-              type="button"
-              className="btn-secondary min-h-8 px-3 py-1 text-xs"
-              onClick={() => void saveNow({ status: 'todo' }, 'Task reopened')}
-            >
+            <button type="button" className="btn-secondary btn-sm shrink-0" onClick={() => void saveNow({ status: 'todo' }, 'Task reopened')}>
               Reopen
             </button>
           )}
-        </span>
-      </div>
+        </div>
+        {!draft.title.trim() && <p className="-mt-4 text-xs text-[var(--color-danger)]">Title is required</p>}
 
-      <textarea
-        className={`w-full resize-none bg-transparent font-semibold tracking-tight outline-none ${
-          variant === 'drawer' ? 'text-xl' : 'text-2xl'
-        }`}
-        rows={Math.min(4, Math.max(1, Math.ceil(draft.title.length / 60)))}
-        value={draft.title}
-        aria-label="Title"
-        placeholder="Task title"
-        onChange={(e) => edit({ title: e.target.value.replace(/\n/g, ' ') })}
-        onBlur={() => void flush()}
-      />
-      {!draft.title.trim() && <p className="-mt-4 text-xs text-[var(--color-danger)]">Title is required</p>}
+        <div className="grid grid-cols-2 gap-x-3.5 gap-y-3 sm:grid-cols-3">
+          <div>
+            <span className={fieldLabel}>Status</span>
+            <SelectDropdown
+              aria-label="Status"
+              value={task.status}
+              onChange={(v) => void saveNow({ status: v as TaskStatus })}
+              options={TASK_STATUSES.map((st) => ({ value: st, label: formatTaskStatus(st) }))}
+            />
+          </div>
+          <div>
+            <span className={fieldLabel}>Priority</span>
+            <SelectDropdown
+              aria-label="Priority"
+              value={task.priority}
+              onChange={(v) => void saveNow({ priority: v as Priority })}
+              options={PRIORITIES.map((p) => ({ value: p, label: formatPriority(p) }))}
+            />
+          </div>
+          <div>
+            <label className={fieldLabel} htmlFor="task-effort">
+              Effort
+            </label>
+            <input
+              id="task-effort"
+              className={`input ${effortInvalid ? '!border-[var(--color-danger)]' : ''}`}
+              placeholder="45m, 6h, 1d"
+              title={effortInvalid ? `Use m, h or d (1d = ${prefs.workdayHours}h)` : 'Work time, separate from dates'}
+              value={draft.effort}
+              onChange={(e) => edit({ effort: e.target.value })}
+              onBlur={() => void flush()}
+            />
+          </div>
+          <div>
+            <span className={fieldLabel}>Project</span>
+            <ProjectSelect value={task.project_id ?? ''} onChange={(v) => void saveNow({ project_id: v || null })} />
+          </div>
+          <div>
+            <span className={fieldLabel}>Category</span>
+            <CategorySelect entityType="task" value={task.category_id ?? ''} onChange={(v) => void saveNow({ category_id: v || null })} />
+          </div>
+          <div>
+            <span className={fieldLabel}>Repeats</span>
+            <SelectDropdown
+              aria-label="Repeats"
+              value={recurrenceKey(task.recurrence)}
+              onChange={(v) => {
+                const rule = RECURRENCE_OPTIONS.find((o) => o.value === v)?.rule ?? null;
+                void saveNow({
+                  recurrence: rule,
+                  ...(rule && !task.due_date ? { due_date: todayDate() } : {}),
+                });
+              }}
+              options={RECURRENCE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+            />
+          </div>
+        </div>
+        {effortInvalid && (
+          <p className="-mt-3 text-xs text-[var(--color-danger)]">Effort: use m, h or d (1d = {prefs.workdayHours}h)</p>
+        )}
 
-      <div className={`grid gap-4 ${variant === 'drawer' ? 'sm:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-4'}`}>
-        <div>
-          <label className="label">Status</label>
-          <SelectDropdown
-            aria-label="Status"
-            value={task.status}
-            onChange={(v) => void saveNow({ status: v as TaskStatus })}
-            options={TASK_STATUSES.map((s) => ({ value: s, label: formatTaskStatus(s) }))}
-          />
+        <div className="flex flex-col gap-2.5 rounded-[10px] border border-[var(--color-border)] px-3.5 py-3">
+          <div className="flex items-center gap-2">
+            <span className="flex-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--color-muted)]">When</span>
+            {overdue && (
+              <span className="text-xs font-medium text-[var(--color-danger)]">overdue since {formatDate(task.due_date)}</span>
+            )}
+          </div>
+          <WhenPicker value={draft.schedule} onChange={(schedule) => edit({ schedule })} />
         </div>
-        <div>
-          <label className="label">Priority</label>
-          <SelectDropdown
-            aria-label="Priority"
-            value={task.priority}
-            onChange={(v) => void saveNow({ priority: v as Priority })}
-            options={PRIORITIES.map((p) => ({ value: p, label: formatPriority(p) }))}
-          />
-        </div>
-        <div>
-          <label className="label">Project</label>
-          <ProjectSelect value={task.project_id ?? ''} onChange={(v) => void saveNow({ project_id: v || null })} />
-        </div>
-        <div>
-          <label className="label">Category</label>
-          <CategorySelect
-            entityType="task"
-            value={task.category_id ?? ''}
-            onChange={(v) => void saveNow({ category_id: v || null })}
-          />
-        </div>
-      </div>
 
-      <div>
-        <label className="label">When</label>
-        <WhenPicker value={draft.schedule} onChange={(schedule) => edit({ schedule })} />
-      </div>
+        {done && (
+          <div className="max-w-xs">
+            <label className={fieldLabel} htmlFor="task-completed">
+              Completed on
+            </label>
+            <input
+              id="task-completed"
+              type="date"
+              className="input"
+              value={task.completed_at ? calendarDateInAppTz(task.completed_at) : todayDate()}
+              max={todayDate()}
+              onChange={(e) => e.target.value && void saveNow({ completed_at: dateToCompletedAtIso(e.target.value) })}
+            />
+            <div className="mt-2 flex gap-1.5">
+              {[
+                { label: 'Today', value: todayDate() },
+                { label: 'Yesterday', value: addDays(todayDate(), -1) },
+              ].map((o) => (
+                <button
+                  key={o.label}
+                  type="button"
+                  className="rounded-full border border-[var(--color-border)] px-2.5 py-1 text-xs font-medium text-[var(--color-chip-text)] hover:text-[var(--color-ink)]"
+                  onClick={() => void saveNow({ completed_at: dateToCompletedAtIso(o.value) })}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
-      <div className={`grid gap-4 ${variant === 'drawer' ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
-        <div>
-          <label className="label" htmlFor="task-effort">
-            Effort
-          </label>
-          <input
-            id="task-effort"
-            className={`input ${effortInvalid ? 'border-[var(--color-danger)]' : ''}`}
-            placeholder="e.g. 45m, 6h, 1d"
-            value={draft.effort}
-            onChange={(e) => edit({ effort: e.target.value })}
-            onBlur={() => void flush()}
-          />
-          <p className="mt-1 text-xs text-[var(--color-muted)]">
-            {effortInvalid ? 'Use m, h or d (1d = ' + prefs.workdayHours + 'h)' : 'Work time, separate from dates'}
-          </p>
-        </div>
-        <div>
-          <label className="label">Repeats</label>
-          <SelectDropdown
-            aria-label="Repeats"
-            value={recurrenceKey(task.recurrence)}
-            onChange={(v) => {
-              const rule = RECURRENCE_OPTIONS.find((o) => o.value === v)?.rule ?? null;
-              void saveNow({
-                recurrence: rule,
-                ...(rule && !task.due_date ? { due_date: todayDate() } : {}),
-              });
-            }}
-            options={RECURRENCE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-          />
-        </div>
-        <div className={variant === 'drawer' ? 'sm:col-span-2' : ''}>
-          <label className="label" htmlFor="task-waiting">
-            Waiting on
-          </label>
+        <label className="flex flex-col gap-1" htmlFor="task-waiting">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--color-muted)]">Waiting on</span>
           <input
             id="task-waiting"
-            className="input"
+            className="input bg-[var(--color-surface)]"
             placeholder="Person or thing (optional)"
             value={draft.waiting_on}
             onChange={(e) => edit({ waiting_on: e.target.value })}
             onBlur={() => void flush()}
           />
-        </div>
-      </div>
-
-      {done && (
-        <div className="max-w-xs">
-          <label className="label" htmlFor="task-completed">
-            Completed on
-          </label>
-          <input
-            id="task-completed"
-            type="date"
-            className="input"
-            value={task.completed_at ? calendarDateInAppTz(task.completed_at) : todayDate()}
-            max={todayDate()}
-            onChange={(e) =>
-              e.target.value && void saveNow({ completed_at: dateToCompletedAtIso(e.target.value) })
-            }
-          />
-          <div className="mt-2 flex gap-1.5">
-            {[
-              { label: 'Today', value: todayDate() },
-              { label: 'Yesterday', value: addDays(todayDate(), -1) },
-            ].map((o) => (
-              <button
-                key={o.label}
-                type="button"
-                className="rounded-lg border border-[var(--color-border)] px-2.5 py-1 text-xs text-[var(--color-muted)] hover:text-[var(--color-ink)]"
-                onClick={() => void saveNow({ completed_at: dateToCompletedAtIso(o.value) })}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div>
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <label className="label mb-0">Description</label>
-          <div className="inline-flex rounded-xl border border-[var(--color-border)] bg-[var(--color-chip)] p-0.5">
-            {(['edit', 'preview'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                className={`min-h-7 rounded-lg px-3 py-0.5 text-xs font-medium ${
-                  descMode === m ? 'bg-[var(--color-panel)] text-[var(--color-ink)] shadow-sm' : 'text-[var(--color-muted)]'
-                }`}
-                onClick={() => setDescMode(m)}
-              >
-                {m === 'edit' ? 'Write' : 'Preview'}
-              </button>
-            ))}
-          </div>
-        </div>
-        {descMode === 'edit' ? (
-          <MarkdownEditor
-            value={draft.description}
-            onChange={(v) => edit({ description: v })}
-            rows={variant === 'drawer' ? 6 : 8}
-            placeholder="Notes, acceptance criteria… (Markdown)"
-          />
-        ) : (
-          <button
-            type="button"
-            className="block min-h-[80px] w-full rounded-xl border border-[var(--color-border)] p-3 text-left"
-            onClick={() => setDescMode('edit')}
-            title="Click to edit"
-          >
-            {draft.description ? (
-              <MarkdownPreview content={draft.description} />
-            ) : (
-              <span className="text-sm text-[var(--color-muted)]">No description — click to add.</span>
-            )}
-          </button>
-        )}
-      </div>
-
-      <div>
-        <label className="label">
-          Subtasks{task.subtasks.length ? ` · ${subDone} of ${task.subtasks.length}` : ''}
         </label>
-        <ul className="space-y-0.5">
-          {task.subtasks.map((item) => (
-            <li key={item.id} className="group flex items-center gap-2 rounded-lg px-1 py-1">
-              <input
-                type="checkbox"
-                checked={item.done}
-                aria-label={item.title}
-                onChange={() =>
-                  setSubtasks(task.subtasks.map((s) => (s.id === item.id ? { ...s, done: !s.done } : s)))
-                }
-              />
-              <span className={`min-w-0 flex-1 text-sm ${item.done ? 'text-[var(--color-muted)] line-through' : ''}`}>
-                {item.title}
-              </span>
+
+        <div className="flex flex-col gap-2.5 rounded-[10px] border border-[var(--color-border)] p-3.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`${boxTitle} flex-1`}>Git</span>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => void copyBranch()} title={branchName(key, task.title)}>
+              ⎘ Copy branch name
+            </button>
+            <button type="button" className="btn-dashed" onClick={() => setShowLinkInput((v) => !v)}>
+              + Paste link
+            </button>
+          </div>
+          {links.map((l) => (
+            <div key={l.id} className="group flex items-center gap-2.5 text-[13px]">
+              <span className="w-[22px] shrink-0 text-center text-[var(--color-muted)]">{LINK_ICONS[l.kind]}</span>
+              <a
+                href={l.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`min-w-0 flex-1 truncate hover:underline ${l.kind === 'branch' || l.kind === 'commit' ? 'font-mono text-[var(--color-chip-text)]' : 'text-[var(--color-accent)]'}`}
+                title={l.url}
+              >
+                {l.kind === 'branch' || l.kind === 'commit' ? (l.ref ?? l.title ?? l.url) : (l.title ?? l.url)}
+                {l.kind === 'pull_request' && l.repo && <span className="text-[var(--color-muted)]"> · {l.repo}</span>}
+              </a>
+              {l.status ? (
+                <span
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${
+                    l.status === 'open' ? 'bg-[var(--color-success-soft)] text-[var(--color-success)]' : 'bg-[var(--color-chip)] text-[var(--color-chip-text)]'
+                  }`}
+                >
+                  {l.status}
+                </span>
+              ) : (
+                <span className="shrink-0 text-xs text-[var(--color-muted)]">{LINK_KIND_LABEL[l.kind]}</span>
+              )}
               <button
                 type="button"
-                className="px-1 text-xs text-[var(--color-muted)] opacity-0 hover:text-[var(--color-danger)] group-hover:opacity-100 focus:opacity-100"
-                aria-label={`Remove ${item.title}`}
-                onClick={() => setSubtasks(task.subtasks.filter((s) => s.id !== item.id))}
+                className="shrink-0 rounded px-1 text-xs text-[var(--color-muted)] opacity-0 hover:text-[var(--color-danger)] focus:opacity-100 group-hover:opacity-100"
+                aria-label={`Remove link ${l.title ?? l.url}`}
+                onClick={() => void run(() => hub.removeTaskLink(l.id))}
               >
                 ✕
               </button>
-            </li>
+            </div>
           ))}
-        </ul>
-        <input
-          className="input mt-1"
-          placeholder="Add subtask and press Enter"
-          value={newSubtask}
-          onChange={(e) => setNewSubtask(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && newSubtask.trim()) {
-              e.preventDefault();
-              setSubtasks([...task.subtasks, { id: newSubtaskId(), title: newSubtask.trim(), done: false }]);
-              setNewSubtask('');
-            }
-          }}
-        />
-      </div>
-
-      <div>
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <label className="label mb-0">Git & links</label>
-          <button
-            type="button"
-            className="rounded-md px-1.5 py-0.5 text-xs font-medium text-[var(--color-accent)] hover:bg-[var(--color-accent-soft)]"
-            onClick={() => void copyBranch()}
-            title={branchName(key, task.title)}
-          >
-            Copy branch name
-          </button>
+          {links.length === 0 && !showLinkInput && (
+            <p className="text-xs text-[var(--color-muted)]">No links yet. Paste a PR, branch or commit URL.</p>
+          )}
+          {showLinkInput && (
+            <div className="flex gap-2">
+              <input
+                autoFocus
+                className="input flex-1"
+                placeholder="Paste a PR, branch, commit or any URL"
+                value={linkUrl}
+                onChange={(e) => setLinkUrl(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void addLink();
+                  }
+                  if (e.key === 'Escape') setShowLinkInput(false);
+                }}
+              />
+              <button type="button" className="btn-secondary" onClick={() => void addLink()} disabled={!linkUrl.trim()}>
+                Add
+              </button>
+            </div>
+          )}
         </div>
-        {links.length > 0 && (
-          <ul className="mb-2 flex flex-wrap gap-1.5">
-            {links.map((l) => (
-              <li
-                key={l.id}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-[var(--color-border)] py-1 pl-2 pr-1 text-xs"
-              >
-                <span className="font-semibold text-[var(--color-muted)]">{LINK_ICONS[l.kind]}</span>
-                <a
-                  href={l.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="truncate font-medium hover:underline"
-                  title={l.url}
-                >
-                  {l.repo ? `${l.repo} · ` : ''}
-                  {l.title ?? l.url}
-                </a>
+
+        <div>
+          <div className="mb-1.5 flex justify-between text-[13px]">
+            <span className="font-semibold">Subtasks</span>
+            {task.subtasks.length > 0 && (
+              <span className="text-[var(--color-muted)]">
+                {subDone} of {task.subtasks.length}
+              </span>
+            )}
+          </div>
+          <ul>
+            {task.subtasks.map((item) => (
+              <li key={item.id} className="group flex items-center gap-2.5 py-[5px]">
+                <input
+                  type="checkbox"
+                  checked={item.done}
+                  aria-label={item.title}
+                  onChange={() => setSubtasks(task.subtasks.map((st) => (st.id === item.id ? { ...st, done: !st.done } : st)))}
+                />
+                <span className={`min-w-0 flex-1 text-sm ${item.done ? 'text-[var(--color-muted)] line-through' : ''}`}>{item.title}</span>
                 <button
                   type="button"
-                  className="rounded px-1 text-[var(--color-muted)] hover:text-[var(--color-danger)]"
-                  aria-label={`Remove link ${l.title ?? l.url}`}
-                  onClick={() => void run(() => hub.removeTaskLink(l.id))}
+                  className="px-1 text-xs text-[var(--color-muted)] opacity-0 hover:text-[var(--color-danger)] focus:opacity-100 group-hover:opacity-100"
+                  aria-label={`Remove ${item.title}`}
+                  onClick={() => setSubtasks(task.subtasks.filter((st) => st.id !== item.id))}
                 >
                   ✕
                 </button>
               </li>
             ))}
           </ul>
-        )}
-        <div className="flex gap-2">
           <input
-            className="input flex-1"
-            placeholder="Paste a PR, branch, commit or any URL"
-            value={linkUrl}
-            onChange={(e) => setLinkUrl(e.target.value)}
+            className="mt-1 w-full border-b border-dashed border-[var(--color-border)] bg-transparent py-1.5 text-sm outline-none placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)]"
+            placeholder="+ Add subtask"
+            value={newSubtask}
+            onChange={(e) => setNewSubtask(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+              if (e.key === 'Enter' && newSubtask.trim()) {
                 e.preventDefault();
-                void addLink();
+                setSubtasks([...task.subtasks, { id: newSubtaskId(), title: newSubtask.trim(), done: false }]);
+                setNewSubtask('');
               }
             }}
           />
-          <button type="button" className="btn-secondary" onClick={() => void addLink()} disabled={!linkUrl.trim()}>
-            Add
+        </div>
+
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-[13px]">
+            <span className="font-semibold">Description</span>
+            <span className="flex items-center gap-2 text-xs text-[var(--color-muted)]">
+              <span className="hidden sm:inline">Markdown</span>
+              {descMode === 'edit' && draft.description && (
+                <button type="button" className="font-medium text-[var(--color-accent)] hover:underline" onClick={() => setDescMode('preview')}>
+                  Done
+                </button>
+              )}
+            </span>
+          </div>
+          {descMode === 'edit' ? (
+            <MarkdownEditor
+              value={draft.description}
+              onChange={(v) => edit({ description: v })}
+              rows={variant === 'drawer' ? 6 : 8}
+              placeholder="Notes, acceptance criteria… (Markdown)"
+            />
+          ) : (
+            <button
+              type="button"
+              className="block min-h-[64px] w-full rounded-lg border border-[var(--color-border)] bg-[#fafbfc] px-3 py-2.5 text-left dark:bg-[var(--color-surface)]"
+              onClick={() => setDescMode('edit')}
+              title="Click to edit"
+            >
+              {draft.description ? (
+                <MarkdownPreview content={draft.description} />
+              ) : (
+                <span className="text-sm text-[var(--color-muted)]">No description — click to add.</span>
+              )}
+            </button>
+          )}
+        </div>
+
+        <AttachmentsPanel ownerType="task" ownerId={task.id} />
+
+        <div>
+          <div className="mb-2 text-[13px] font-semibold">Linked notes &amp; snippets</div>
+          <ResourceMultiSelect
+            options={resourceOptions}
+            value={selectedResources}
+            onChange={(keys) =>
+              void run(() =>
+                hub.setTaskResources(
+                  task.id,
+                  keys.map((k) => {
+                    const [resource_type, resource_id] = k.split(':') as ['note' | 'snippet', string];
+                    return { resource_type, resource_id };
+                  }),
+                ),
+              )
+            }
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-muted)]">
+          <span>Created {formatDateTime(task.created_at)}</span>
+          {otherWorkspaces.length > 0 && (
+            <SelectDropdown
+              aria-label="Move to workspace"
+              variant="toolbar"
+              value=""
+              onChange={(wsId) => {
+                const target = hub.workspaces.find((w) => w.id === wsId);
+                if (!target) return;
+                void saveNow({ workspace_id: wsId }, `Moved to ${target.name}`);
+              }}
+              options={[
+                { value: '', label: 'Move to workspace…' },
+                ...otherWorkspaces.map((w) => ({ value: w.id, label: w.name, color: w.color })),
+              ]}
+            />
+          )}
+          <button type="button" className="btn-ghost btn-sm ml-auto text-[var(--color-danger)]" onClick={() => void remove()}>
+            Delete task
           </button>
         </div>
-      </div>
-
-      <div>
-        <label className="label">Related notes & snippets</label>
-        <ResourceMultiSelect
-          options={resourceOptions}
-          value={selectedResources}
-          onChange={(keys) =>
-            void run(() =>
-              hub.setTaskResources(
-                task.id,
-                keys.map((k) => {
-                  const [resource_type, resource_id] = k.split(':') as ['note' | 'snippet', string];
-                  return { resource_type, resource_id };
-                }),
-              ),
-            )
-          }
-        />
-      </div>
-
-      <AttachmentsPanel ownerType="task" ownerId={task.id} />
-
-      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--color-border)] pt-4 text-xs text-[var(--color-muted)]">
-        <span>Created {formatDateTime(task.created_at)}</span>
-        {otherWorkspaces.length > 0 && (
-          <SelectDropdown
-            aria-label="Move to workspace"
-            value=""
-            onChange={(wsId) => {
-              const ws = hub.workspaces.find((w) => w.id === wsId);
-              if (!ws) return;
-              void saveNow({ workspace_id: wsId }, `Moved to ${ws.name}`);
-            }}
-            options={[
-              { value: '', label: 'Move to workspace…' },
-              ...otherWorkspaces.map((w) => ({ value: w.id, label: w.name, color: w.color })),
-            ]}
-          />
-        )}
-        <button
-          type="button"
-          className="ml-auto rounded-md px-2 py-1 font-medium text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]"
-          onClick={() => void remove()}
-        >
-          Delete task
-        </button>
       </div>
     </div>
   );

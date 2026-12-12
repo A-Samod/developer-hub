@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { nowIso } from '@/lib/dates';
-import { parseGitLink } from '@/lib/gitLinks';
+import { parseGitLink, slugify } from '@/lib/gitLinks';
 import { fetchAllPages, findImportMatch } from '@/lib/importMatch';
 import { nextOccurrence } from '@/lib/recurrence';
 import { sortCategories } from '@/lib/sortCategories';
@@ -60,6 +60,7 @@ type HubContextValue = {
   workspace: Workspace | null;
   workspaceId: string | null;
   switchWorkspace: (id: string) => void;
+  createWorkspace: (input: { name: string; task_prefix: string; color?: string }) => Promise<Workspace>;
   updateWorkspace: (
     id: string,
     patch: Partial<Pick<Workspace, 'name' | 'task_prefix' | 'color'>>,
@@ -405,6 +406,32 @@ export function HubProvider({ children }: { children: ReactNode }) {
       workspace,
       workspaceId,
       switchWorkspace,
+      async createWorkspace(input) {
+        const uid = requireUserId(userId);
+        const name = input.name.trim();
+        const prefix = input.task_prefix.toUpperCase().trim();
+        if (!name) throw new Error('Name is required');
+        if (!/^[A-Z][A-Z0-9]{0,5}$/.test(prefix)) {
+          throw new Error('Prefix: 1–6 letters/digits, starting with a letter');
+        }
+        const base = slugify(name) || 'workspace';
+        const taken = new Set(all.workspaces.map((w) => w.slug));
+        let slug = base;
+        for (let i = 2; taken.has(slug); i++) slug = `${base}-${i}`;
+        const position = all.workspaces.reduce((max, w) => Math.max(max, w.position), -1) + 1;
+        const { data, error: err } = await supabase
+          .from('workspaces')
+          .insert({ user_id: uid, name, slug, task_prefix: prefix, color: input.color ?? '#1f6feb', position })
+          .select()
+          .single();
+        if (err) {
+          if (err.code === '23505') throw new Error('That name or task prefix is already used');
+          throw err;
+        }
+        const ws = data as Workspace;
+        setAll((s) => ({ ...s, workspaces: [...s.workspaces, ws] }));
+        return ws;
+      },
       async updateWorkspace(id, patch) {
         const clean = { ...patch };
         if (clean.task_prefix) clean.task_prefix = clean.task_prefix.toUpperCase().trim();

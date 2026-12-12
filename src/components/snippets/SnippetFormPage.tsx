@@ -7,13 +7,13 @@ import CodeEditor from '@/components/snippets/CodeEditor';
 import CopyCodeButton from '@/components/snippets/CopyCodeButton';
 import ProjectSelect from '@/components/projects/ProjectSelect';
 import CategorySelect from '@/components/ui/CategorySelect';
-import ConfirmBanner from '@/components/ui/ConfirmBanner';
+import { confirmToast } from '@/lib/confirm';
 import RowOverflowMenu from '@/components/ui/RowOverflowMenu';
 import SelectDropdown from '@/components/ui/SelectDropdown';
 import TagChipInput from '@/components/ui/TagChipInput';
 import { formatRelativeTime } from '@/lib/dates';
 import { useHub } from '@/lib/hub/HubProvider';
-import { toastSuccess } from '@/lib/toast';
+import { toastError, toastSuccess } from '@/lib/toast';
 import { formatSnippetLanguage, SNIPPET_LANGUAGES } from '@/types/models';
 
 export default function SnippetFormPage({ snippetId }: { snippetId?: string }) {
@@ -38,7 +38,6 @@ export default function SnippetFormPage({ snippetId }: { snippetId?: string }) {
   const [dirty, setDirty] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [confirm, setConfirm] = useState<'delete' | 'discard' | null>(null);
   const [formError, setFormError] = useState('');
 
   useEffect(() => {
@@ -143,7 +142,32 @@ export default function SnippetFormPage({ snippetId }: { snippetId?: string }) {
 
   async function removeConfirmed() {
     if (!existing) return;
-    await hub.deleteSnippet(existing.id);
+    const ok = await confirmToast({
+      danger: true,
+      title: `Delete “${existing.title}”?`,
+      message: 'The snippet is removed permanently. This cannot be undone.',
+      confirmLabel: 'Delete snippet',
+    });
+    if (!ok) return;
+    try {
+      await hub.deleteSnippet(existing.id);
+      toastSuccess('Snippet deleted');
+      router.push('/snippets');
+    } catch (e) {
+      toastError(e instanceof Error ? e.message : 'Could not delete');
+    }
+  }
+
+  async function goBack() {
+    if (dirty) {
+      const ok = await confirmToast({
+        title: 'Discard unsaved changes?',
+        message: 'You have edits that have not been saved.',
+        confirmLabel: 'Discard',
+      });
+      if (!ok) return;
+      setDirty(false);
+    }
     router.push('/snippets');
   }
 
@@ -178,7 +202,7 @@ export default function SnippetFormPage({ snippetId }: { snippetId?: string }) {
     <div className="mx-auto max-w-[1100px]">
       <div className="page-header">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+          <h1 className="page-title">
             {existing ? 'Edit snippet' : 'New snippet'}
           </h1>
           <p className="mt-1 text-sm text-[var(--color-muted)]">{statusLine()}</p>
@@ -187,10 +211,7 @@ export default function SnippetFormPage({ snippetId }: { snippetId?: string }) {
           <button
             type="button"
             className="btn-secondary flex-1 sm:flex-none"
-            onClick={() => {
-              if (dirty) setConfirm('discard');
-              else router.push('/snippets');
-            }}
+            onClick={() => void goBack()}
           >
             Back
           </button>
@@ -207,36 +228,13 @@ export default function SnippetFormPage({ snippetId }: { snippetId?: string }) {
             <RowOverflowMenu
               items={[
                 { label: 'Duplicate', onClick: () => void duplicate() },
-                { label: 'Delete…', onClick: () => setConfirm('delete'), danger: true },
+                { label: 'Delete…', onClick: () => void removeConfirmed(), danger: true },
               ]}
             />
           )}
         </div>
       </div>
 
-      {confirm === 'delete' && (
-        <ConfirmBanner
-          danger
-          title="Delete this snippet?"
-          message="This permanently removes the snippet."
-          confirmLabel="Delete snippet"
-          onConfirm={() => void removeConfirmed()}
-          onCancel={() => setConfirm(null)}
-        />
-      )}
-      {confirm === 'discard' && (
-        <ConfirmBanner
-          title="Discard unsaved changes?"
-          message="You have edits that have not been saved. Leave anyway?"
-          confirmLabel="Discard"
-          onConfirm={() => {
-            setDirty(false);
-            setConfirm(null);
-            router.push('/snippets');
-          }}
-          onCancel={() => setConfirm(null)}
-        />
-      )}
 
       {formError && (
         <div className="mb-3 rounded-lg border border-[var(--color-danger)] bg-[var(--color-danger-soft)] px-4 py-3 text-sm text-[var(--color-danger)]">

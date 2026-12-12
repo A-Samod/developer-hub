@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import ColorSwatchPicker from '@/components/ui/ColorSwatchPicker';
-import ConfirmBanner from '@/components/ui/ConfirmBanner';
+import { confirmToast } from '@/lib/confirm';
 import { useHub } from '@/lib/hub/HubProvider';
 import { updatePreferences } from '@/lib/preferences';
 import { toastError, toastSuccess } from '@/lib/toast';
@@ -125,13 +125,13 @@ export default function WorkspaceSettings() {
   const [newName, setNewName] = useState('');
   const [newRepo, setNewRepo] = useState('');
   const [newColor, setNewColor] = useState('#0ea5e9');
-  const [deleting, setDeleting] = useState<Project | null>(null);
   const projects = hub.listProjects({ includeArchived: true });
   const storageBytes = hub.allState.attachments.reduce((sum, a) => sum + a.size_bytes, 0);
 
   useEffect(() => {
-    if (window.location.hash === '#projects') {
-      document.getElementById('projects')?.scrollIntoView({ block: 'start' });
+    const id = window.location.hash.slice(1);
+    if (id === 'projects' || id === 'workspaces') {
+      document.getElementById(id)?.scrollIntoView({ block: 'start' });
     }
   }, []);
 
@@ -147,24 +147,28 @@ export default function WorkspaceSettings() {
     }
   }
 
-  async function confirmDelete() {
-    if (!deleting) return;
+  async function confirmDelete(deleting: Project) {
+    const ok = await confirmToast({
+      danger: true,
+      title: `Delete “${deleting.name}”?`,
+      message: 'Tasks, notes and snippets stay — they just lose this project. Archive instead to hide it.',
+      confirmLabel: 'Delete project',
+    });
+    if (!ok) return;
     try {
       await hub.deleteProject(deleting.id);
       toastSuccess('Project deleted — items kept without a project');
     } catch (e) {
       toastError(e instanceof Error ? e.message : 'Could not delete project');
-    } finally {
-      setDeleting(null);
     }
   }
 
   return (
     <>
-      <section className="mb-8">
+      <section className="mb-8 scroll-mt-20" id="workspaces">
         <h2 className={`mb-1 ${sectionTitle}`}>Workspaces</h2>
         <p className="mb-3 text-sm text-[var(--color-muted)]">
-          Keep office and personal work apart. Switch from the sidebar or with ⌘1 / ⌘2. The prefix is
+          Keep office and personal work apart. Switch or add one from the sidebar. The prefix is
           used in task IDs (e.g. {hub.workspace?.task_prefix ?? 'OFF'}-42).
         </p>
         <ul className="panel divide-y divide-[var(--color-border)]">
@@ -179,16 +183,6 @@ export default function WorkspaceSettings() {
         <p className="mb-3 text-sm text-[var(--color-muted)]">
           Clients or products inside this workspace. Tasks, notes and snippets can belong to one.
         </p>
-        {deleting && (
-          <ConfirmBanner
-            danger
-            title={`Delete “${deleting.name}”?`}
-            message="Tasks, notes and snippets stay — they just lose this project. Archive instead to hide it."
-            confirmLabel="Delete project"
-            onConfirm={() => void confirmDelete()}
-            onCancel={() => setDeleting(null)}
-          />
-        )}
         <div className="panel mb-3 grid gap-3 p-4 md:grid-cols-[1fr_1.4fr_auto_auto] md:items-center">
           <input
             className="input"
@@ -211,7 +205,7 @@ export default function WorkspaceSettings() {
         {projects.length > 0 && (
           <ul className="panel divide-y divide-[var(--color-border)]">
             {projects.map((p) => (
-              <ProjectRow key={p.id} project={p} onDelete={() => setDeleting(p)} />
+              <ProjectRow key={p.id} project={p} onDelete={() => void confirmDelete(p)} />
             ))}
           </ul>
         )}

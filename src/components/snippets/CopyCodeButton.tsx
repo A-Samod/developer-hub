@@ -33,7 +33,7 @@ export default function CopyCodeButton({
   }
 
   return (
-    <button type="button" className={`btn-secondary ${className}`.trim()} onClick={() => void copy()}>
+    <button type="button" className={`${/\bbtn-(soft|primary|ghost)\b/.test(className) ? '' : 'btn-secondary'} ${className}`.trim()} onClick={() => void copy()}>
       {label}
     </button>
   );

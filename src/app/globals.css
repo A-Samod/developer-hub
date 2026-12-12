@@ -134,32 +134,86 @@
 }
 
 @layer components {
+  /*
+   * Buttons — one system, four looks (matches the mockup):
+   *   .btn-primary   filled accent, one per screen
+   *   .btn-secondary white with border, normal actions
+   *   .btn-soft      accent tint, secondary call-to-action (e.g. "Copy as Markdown")
+   *   .btn-ghost     text only, row actions and menus
+   *   .btn-danger    destructive only
+   * Add .btn-sm for compact toolbars. All share height, radius and focus ring.
+   */
+  .btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-soft,
+  .btn-ghost,
+  .btn-danger {
+    @apply inline-flex min-h-10 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3.5 py-2 text-sm font-medium leading-5 transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-surface)] md:min-h-9 md:py-[7px];
+  }
+
   .btn {
-    @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-surface)];
+    @apply border-transparent;
   }
 
   .btn-primary {
-    @apply inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-150 bg-[var(--color-accent)] text-white shadow-sm hover:bg-[#1a5fc4] hover:shadow active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-surface)] md:min-h-0 md:py-2 dark:hover:bg-[#6ba0ff];
+    @apply border-[var(--color-accent)] bg-[var(--color-accent)] font-semibold text-white hover:border-[#1a5fd0] hover:bg-[#1a5fd0] dark:hover:border-[#6ba0ff] dark:hover:bg-[#6ba0ff];
   }
 
   .btn-secondary {
-    @apply inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-all duration-150 border border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-ink)] shadow-sm hover:border-[var(--color-muted)] hover:bg-[var(--color-chip)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-surface)] md:min-h-0 md:py-2;
+    @apply border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-ink)] hover:border-[#c9ced8] hover:bg-[var(--color-surface)] dark:hover:border-[var(--color-muted)];
+  }
+
+  .btn-soft {
+    @apply border-transparent bg-[var(--color-accent-soft)] font-semibold text-[var(--color-accent)] hover:bg-[#dbe7fd] dark:hover:bg-[#21385e];
+  }
+
+  .btn-ghost {
+    @apply border-transparent bg-transparent text-[var(--color-chip-text)] hover:bg-[var(--color-chip)] hover:text-[var(--color-ink)];
   }
 
   .btn-danger {
-    @apply inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-150 border border-transparent bg-[var(--color-danger-soft)] text-[var(--color-danger)] hover:bg-[#fecaca] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-danger)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-surface)] md:min-h-0 md:py-2 dark:hover:bg-[#4a2428];
+    @apply border-transparent bg-[var(--color-danger-soft)] font-semibold text-[var(--color-danger)] hover:bg-[#fecaca] focus-visible:ring-[var(--color-danger)] dark:hover:bg-[#4a2428];
+  }
+
+  .btn-sm {
+    @apply min-h-8 gap-1 rounded-md px-2.5 py-1 text-[13px] md:min-h-8 md:py-1;
+  }
+
+  .btn-dashed {
+    @apply inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-[#c9dafb] bg-transparent px-2.5 py-1 text-[13px] font-medium text-[var(--color-accent)] hover:bg-[var(--color-accent-soft)] dark:border-[#2c4a7a];
+  }
+
+  .kbd {
+    @apply inline-block rounded border border-b-2 border-[#d5dae2] bg-[var(--color-panel)] px-[5px] py-px font-mono text-[11px] leading-4 text-[var(--color-chip-text)] dark:border-[var(--color-border)];
   }
 
   .input {
-    @apply w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-3.5 py-2.5 text-sm text-[var(--color-ink)] outline-none transition-shadow focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-accent-soft)] md:py-2;
+    @apply w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2.5 text-sm text-[var(--color-ink)] outline-none transition-shadow focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-accent-soft)] md:py-2;
+  }
+
+  .section-label {
+    @apply text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--color-muted)];
+  }
+
+  .page-title {
+    @apply m-0 text-[26px] font-semibold leading-tight tracking-tight;
+  }
+
+  .page-subtitle {
+    @apply mt-1 text-sm text-[var(--color-muted)];
+  }
+
+  .card {
+    @apply rounded-[14px] border border-[var(--color-border)] bg-[var(--color-panel)];
   }
 
   .page-header {
-    @apply mb-6 flex flex-col gap-3 pt-1 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between;
+    @apply mb-5 flex flex-col gap-3 pt-1 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between;
   }
 
   .filter-bar {
-    @apply mb-4 grid grid-cols-1 gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] p-3 sm:flex sm:flex-wrap sm:items-center;
+    @apply mb-4 grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center;
   }
 
   .filter-bar .input {
@@ -179,7 +233,7 @@
   }
 
   .panel {
-    @apply rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)];
+    @apply rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)];
   }
 
   .chip {

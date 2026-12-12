@@ -50,7 +50,7 @@ Daily landing page.
 Single work list for development, BA support, ops, and daily office tasks.
 
 - Fields: title, Markdown description, category, status, priority, due date
-- Statuses: Todo, In progress, Blocked, Done, Cancelled
+- Statuses: Todo, In progress, On hold, Done, Cancelled
 - Priorities: Low, Medium, High, Urgent
 - Quick create on the list; detail page at `/tasks/[id]`
 - Views: **All**, **My day**, **Upcoming**, **In progress**, **Completed**, **By category**

@@ -1,11 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import AppLogo from '@/components/layout/AppLogo';
 import { ThemeIconButton } from '@/components/layout/ThemeToggle';
-import ConfirmBanner from '@/components/ui/ConfirmBanner';
 import WorkspaceSwitcher from '@/components/workspace/WorkspaceSwitcher';
 import { isInMyDay, isOpen } from '@/lib/schedule';
 import { useHub } from '@/lib/hub/HubProvider';
@@ -96,13 +94,11 @@ export default function Sidebar({
   onClose,
 }: Props) {
   const hub = useHub();
-  const router = useRouter();
   const searchParams = useSearchParams();
   const activeProject = current === 'tasks' ? searchParams.get('project') : null;
   const activeView = current === 'tasks' ? searchParams.get('view') : null;
   const projects = hub.listProjects();
   const [email, setEmail] = useState('');
-  const [confirmSignOut, setConfirmSignOut] = useState(false);
 
   const counts = useMemo(() => {
     const openTasks = hub.state.tasks.filter(
@@ -130,35 +126,30 @@ export default function Sidebar({
     });
   }, []);
 
-  async function signOut() {
-    const supabase = createClient();
-    await supabase.auth.signOut();
-    setConfirmSignOut(false);
-    onNavigate?.();
-    router.push('/login');
-    router.refresh();
-  }
+
+  const navItem = (active: boolean) =>
+    `flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm transition ${
+      active
+        ? 'bg-[var(--color-accent-soft)] font-semibold text-[var(--color-accent)]'
+        : 'text-[var(--color-chip-text)] hover:bg-[var(--color-surface)] hover:text-[var(--color-ink)]'
+    }`;
+  const subItem = (active: boolean) =>
+    `flex items-center gap-2 rounded-lg px-2.5 py-[7px] text-[13px] transition ${
+      active
+        ? 'bg-[var(--color-accent-soft)] font-medium text-[var(--color-accent)]'
+        : 'text-[var(--color-chip-text)] hover:bg-[var(--color-surface)] hover:text-[var(--color-ink)]'
+    }`;
 
   return (
-    <aside className="flex h-full w-60 shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-panel)]">
-      <div className="flex items-start justify-between gap-2 border-b border-[var(--color-border)] px-4 py-4">
-        <Link
-          href="/"
-          className="flex min-w-0 items-start gap-3"
-          onClick={() => onNavigate?.()}
-        >
-          <AppLogo className="mt-0.5 h-9 w-9 shrink-0" />
-          <span className="min-w-0">
-            <span className="block text-xs font-semibold uppercase tracking-[0.14em] text-[var(--color-muted)]">
-              Private
-            </span>
-            <span className="mt-1 block text-lg font-semibold tracking-tight">Developer Hub</span>
-          </span>
-        </Link>
+    <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-4">
+      <div className="mb-3 flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <WorkspaceSwitcher onNavigate={onNavigate} />
+        </div>
         {mobile && (
           <button
             type="button"
-            className="btn-secondary -mr-1 mt-0.5 shrink-0 px-2 py-1.5 lg:hidden"
+            className="btn-ghost btn-sm mt-1.5 shrink-0 lg:hidden"
             aria-label="Close menu"
             onClick={onClose}
           >
@@ -166,85 +157,71 @@ export default function Sidebar({
           </button>
         )}
       </div>
-      <div className="border-b border-[var(--color-border)] p-2">
-        <WorkspaceSwitcher />
-      </div>
-      <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto p-2">
+
+      <button
+        type="button"
+        className="mb-2 flex w-full items-center gap-2 rounded-lg border border-[var(--color-border)] px-2.5 py-[7px] text-left text-[13px] text-[var(--color-muted)] transition hover:border-[#c9ced8] hover:text-[var(--color-ink)]"
+        onClick={() => {
+          onNavigate?.();
+          window.dispatchEvent(new Event('developer-hub:open-palette'));
+        }}
+      >
+        <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden>
+          <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="1.8" />
+          <path d="M20 20l-3.5-3.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+        <span className="flex-1">Search…</span>
+      </button>
+
+      <nav className="-mx-1 flex flex-1 flex-col gap-[3px] overflow-y-auto px-1" aria-label="Main">
         {links.map((link) => {
           const active = current === link.key;
-          const count =
-            'countKey' in link && link.countKey ? counts[link.countKey] : null;
+          const count = 'countKey' in link && link.countKey ? counts[link.countKey] : null;
           return (
-            <Link
-              key={link.key}
-              href={link.href}
-              onClick={() => onNavigate?.()}
-              className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition lg:py-2 ${
-                active
-                  ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
-                  : 'text-[var(--color-ink)] hover:bg-[var(--color-surface)]'
-              }`}
-            >
-              <NavIcon name={link.key} />
-              <span className="flex-1">{link.label}</span>
+            <Link key={link.key} href={link.href} onClick={() => onNavigate?.()} className={`${navItem(active)} justify-between`}>
+              <span>{link.label}</span>
               {count != null && count > 0 && (
-                <span
-                  className={`rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums ${
-                    active
-                      ? 'bg-[var(--color-accent)]/15 text-[var(--color-accent)]'
-                      : 'bg-[var(--color-chip)] text-[var(--color-muted)]'
-                  }`}
-                >
-                  {count}
-                </span>
+                <span className={`text-xs tabular-nums ${active ? '' : 'text-[var(--color-muted)]'}`}>{count}</span>
               )}
             </Link>
           );
         })}
 
-        <div className="mt-4 px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">
-          Views
-        </div>
+        <div className="section-label mt-5 px-2.5 pb-1">Views</div>
         {[
           { key: 'my_day', label: 'My day', count: counts.myDay },
           { key: 'upcoming', label: 'Upcoming', count: null },
-          { key: 'waiting', label: 'Waiting / blocked', count: counts.waiting },
+          { key: 'waiting', label: 'On hold', count: counts.waiting },
         ].map((v) => (
           <Link
             key={v.key}
             href={`/tasks?view=${v.key}`}
             onClick={() => onNavigate?.()}
-            className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition lg:py-1.5 ${
-              activeView === v.key && !activeProject
-                ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
-                : 'text-[var(--color-ink)] hover:bg-[var(--color-surface)]'
-            }`}
+            className={subItem(activeView === v.key && !activeProject)}
           >
-            <span className="flex-1">{v.label}</span>
+            <span className="flex-1 truncate">{v.label}</span>
             {v.count != null && v.count > 0 && (
               <span className="text-xs tabular-nums text-[var(--color-muted)]">{v.count}</span>
             )}
           </Link>
         ))}
 
-        <div className="mt-4 flex items-center justify-between px-3 pb-1">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">
-            Projects
-          </span>
+        <div className="section-label mt-5 flex items-center justify-between px-2.5 pb-1">
+          <span>Projects</span>
           <Link
             href="/settings#projects"
             onClick={() => onNavigate?.()}
-            className="rounded px-1 text-sm leading-none text-[var(--color-muted)] hover:text-[var(--color-ink)]"
-            aria-label="Manage projects"
-            title="Manage projects"
+            className="rounded px-1 text-sm leading-none hover:text-[var(--color-ink)]"
+            aria-label="Add project"
+            title="Add project"
           >
             +
           </Link>
         </div>
         {projects.length === 0 ? (
-          <p className="px-3 py-1 text-xs text-[var(--color-muted)]">
+          <p className="px-2.5 py-1 text-xs text-[var(--color-muted)]">
             No projects yet.{' '}
-            <Link href="/settings#projects" className="underline" onClick={() => onNavigate?.()}>
+            <Link href="/settings#projects" className="text-[var(--color-accent)]" onClick={() => onNavigate?.()}>
               Add one
             </Link>
           </p>
@@ -256,13 +233,9 @@ export default function Sidebar({
                 key={p.id}
                 href={`/tasks?project=${p.id}`}
                 onClick={() => onNavigate?.()}
-                className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition lg:py-1.5 ${
-                  activeProject === p.id
-                    ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
-                    : 'text-[var(--color-ink)] hover:bg-[var(--color-surface)]'
-                }`}
+                className={subItem(activeProject === p.id)}
               >
-                <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: p.color }} aria-hidden />
+                <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ backgroundColor: p.color }} aria-hidden />
                 <span className="flex-1 truncate">{p.name}</span>
                 {n > 0 && <span className="text-xs tabular-nums text-[var(--color-muted)]">{n}</span>}
               </Link>
@@ -270,41 +243,18 @@ export default function Sidebar({
           })
         )}
       </nav>
-      <div className="border-t border-[var(--color-border)] p-3">
-        <Link
-          href="/settings"
-          onClick={() => onNavigate?.()}
-          className={`mb-2 flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition lg:py-2 ${
-            current === 'settings'
-              ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
-              : 'text-[var(--color-ink)] hover:bg-[var(--color-surface)]'
-          }`}
-        >
+
+      <div className="mt-3 border-t border-[var(--color-border)] pt-3">
+        <Link href="/settings" onClick={() => onNavigate?.()} className={navItem(current === 'settings')}>
           <NavIcon name="settings" />
           <span>Settings</span>
         </Link>
-        <div className="mb-2 truncate px-1 text-xs text-[var(--color-muted)]">{email}</div>
-        {confirmSignOut ? (
-          <ConfirmBanner
-            compact
-            title="Sign out?"
-            message="You'll need to sign in again to access Developer Hub."
-            confirmLabel="Sign out"
-            onConfirm={() => void signOut()}
-            onCancel={() => setConfirmSignOut(false)}
-          />
-        ) : (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="btn-secondary min-h-10 min-w-0 flex-1"
-              onClick={() => setConfirmSignOut(true)}
-            >
-              Sign out
-            </button>
-            <ThemeIconButton />
-          </div>
-        )}
+        <div className="mt-1 flex items-center gap-1 px-1">
+          <span className="min-w-0 flex-1 truncate text-xs text-[var(--color-muted)]" title={email}>
+            {email}
+          </span>
+          <ThemeIconButton />
+        </div>
       </div>
     </aside>
   );

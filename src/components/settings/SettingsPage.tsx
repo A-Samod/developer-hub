@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import ThemeToggle from '@/components/layout/ThemeToggle';
 import WorkspaceSettings from '@/components/settings/WorkspaceSettings';
 import ColorSwatchPicker from '@/components/ui/ColorSwatchPicker';
-import ConfirmBanner from '@/components/ui/ConfirmBanner';
+import { confirmToast } from '@/lib/confirm';
 import RowOverflowMenu from '@/components/ui/RowOverflowMenu';
 import { DEFAULT_CATEGORY_COLOR } from '@/lib/categoryColors';
 import { todayDate } from '@/lib/dates';
@@ -39,14 +39,7 @@ export default function SettingsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editColor, setEditColor] = useState<string>(DEFAULT_CATEGORY_COLOR);
-  const [confirmSeed, setConfirmSeed] = useState(false);
-  const [deleteCategory, setDeleteCategory] = useState<{
-    id: string;
-    name: string;
-    count: number;
-  } | null>(null);
   const [email, setEmail] = useState('');
-  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [importStrategy, setImportStrategy] = useState<'skip' | 'replace' | 'keep_both'>('skip');
   const [importing, setImporting] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -164,28 +157,49 @@ export default function SettingsPage() {
   }
 
   async function seedDefaultsConfirmed() {
+    const ok = await confirmToast({
+      title: 'Add default categories?',
+      message: 'Adds any missing starter categories. Existing ones are never duplicated.',
+      confirmLabel: 'Add',
+    });
+    if (!ok) return;
     try {
       await hub.seedCategoriesIfEmpty();
       toastSuccess('Default categories added (existing ones kept)');
     } catch (err) {
       toastError(err instanceof Error ? err.message : 'Could not add default categories');
-    } finally {
-      setConfirmSeed(false);
     }
   }
 
-  async function removeCategoryConfirmed() {
-    if (!deleteCategory) return;
-    await hub.deleteCategory(deleteCategory.id);
-    setDeleteCategory(null);
-    setEditingId(null);
-    toastSuccess('Category removed');
+  async function removeCategoryConfirmed(category: { id: string; name: string; count: number }) {
+    const ok = await confirmToast({
+      danger: true,
+      title: `Remove “${category.name}”?`,
+      message:
+        category.count > 0
+          ? `Used by ${category.count} item${category.count === 1 ? '' : 's'}. Items keep their content; the category link is cleared.`
+          : 'No items use this category.',
+      confirmLabel: 'Remove category',
+    });
+    if (!ok) return;
+    try {
+      await hub.deleteCategory(category.id);
+      setEditingId(null);
+      toastSuccess('Category removed');
+    } catch (err) {
+      toastError(err instanceof Error ? err.message : 'Could not remove category');
+    }
   }
 
   async function signOut() {
+    const ok = await confirmToast({
+      title: 'Sign out?',
+      message: 'You’ll need to sign in again to use Developer Hub.',
+      confirmLabel: 'Sign out',
+    });
+    if (!ok) return;
     const supabase = createClient();
     await supabase.auth.signOut();
-    setConfirmSignOut(false);
     router.push('/login');
     router.refresh();
   }
@@ -197,46 +211,11 @@ export default function SettingsPage() {
   return (
     <div className="mx-auto max-w-[1100px]">
       <div className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+        <h1 className="page-title">Settings</h1>
         <p className="mt-1 text-sm text-[var(--color-muted)]">
           Workspaces, projects, categories, appearance, data and account.
         </p>
       </div>
-
-      {confirmSeed && (
-        <ConfirmBanner
-          title="Add default categories?"
-          message="Adds any missing starter categories. Existing ones are never duplicated."
-          confirmLabel="Add"
-          onConfirm={() => void seedDefaultsConfirmed()}
-          onCancel={() => setConfirmSeed(false)}
-        />
-      )}
-
-      {deleteCategory && (
-        <ConfirmBanner
-          danger
-          title={`Remove “${deleteCategory.name}”?`}
-          message={
-            deleteCategory.count > 0
-              ? `Used by ${deleteCategory.count} item${deleteCategory.count === 1 ? '' : 's'}. Items keep their content; the category link is cleared.`
-              : 'No items use this category. This cannot be undone from here.'
-          }
-          confirmLabel="Remove category"
-          onConfirm={() => void removeCategoryConfirmed()}
-          onCancel={() => setDeleteCategory(null)}
-        />
-      )}
-
-      {confirmSignOut && (
-        <ConfirmBanner
-          title="Sign out?"
-          message="You'll need to sign in again to access Developer Hub."
-          confirmLabel="Sign out"
-          onConfirm={() => void signOut()}
-          onCancel={() => setConfirmSignOut(false)}
-        />
-      )}
 
       <WorkspaceSettings />
 
@@ -394,7 +373,7 @@ export default function SettingsPage() {
                             label: 'Remove…',
                             danger: true,
                             onClick: () =>
-                              setDeleteCategory({ id: cat.id, name: cat.name, count }),
+                              void removeCategoryConfirmed({ id: cat.id, name: cat.name, count }),
                           },
                         ]}
                       />
@@ -486,7 +465,7 @@ export default function SettingsPage() {
             <button
               type="button"
               className="btn-secondary shrink-0"
-              onClick={() => setConfirmSeed(true)}
+              onClick={() => void seedDefaultsConfirmed()}
             >
               Add
             </button>
@@ -503,7 +482,7 @@ export default function SettingsPage() {
           <button
             type="button"
             className="btn-secondary shrink-0"
-            onClick={() => setConfirmSignOut(true)}
+            onClick={() => void signOut()}
           >
             Sign out
           </button>

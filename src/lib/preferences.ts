@@ -31,7 +31,7 @@ export const PREFS_KEY = 'developer-hub.prefs';
 export const DEFAULT_PREFERENCES: AppPreferences = {
   tasksDefaultView: 'my_day',
   dashboardBlocks: {
-    quickAdd: true,
+    quickAdd: false,
     pinned: true,
     today: true,
     overdue: true,
@@ -61,7 +61,7 @@ function normalize(raw: unknown): AppPreferences {
   return {
     tasksDefaultView: view,
     dashboardBlocks: {
-      quickAdd: blocks.quickAdd ?? true,
+      quickAdd: blocks.quickAdd ?? false,
       pinned: blocks.pinned ?? true,
       today: blocks.today ?? true,
       overdue: blocks.overdue ?? true,

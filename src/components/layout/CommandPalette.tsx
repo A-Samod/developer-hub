@@ -192,7 +192,21 @@ export default function CommandPalette() {
       );
     }
 
+    if (query) {
+      add(
+        {
+          id: 'search-all',
+          group: 'Go to',
+          label: `Search everywhere for “${q.trim()}”`,
+          hint: 'full text',
+          run: () => go(`/search?q=${encodeURIComponent(q.trim())}`),
+        },
+        query,
+        -1,
+      );
+    }
     const nav: [string, string, string?][] = [
+      ['Search', '/search', 'find full text'],
       ['Home', '/'],
       ['My day', '/tasks?view=my_day', 'today'],
       ['Upcoming', '/tasks?view=upcoming'],
@@ -203,6 +217,7 @@ export default function CommandPalette() {
       ['New note', '/notes/new', 'create'],
       ['New snippet', '/snippets/new', 'create'],
       ['Manage projects', '/settings#projects'],
+      ['Manage workspaces', '/settings#workspaces', 'new workspace add'],
     ];
     for (const [label, href, kw] of nav) {
       add({ id: `nav-${href}`, group: 'Go to', label, keywords: kw, run: () => go(href) }, label, -5);
