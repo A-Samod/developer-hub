@@ -59,7 +59,7 @@ export function ThemeIconButton() {
   return (
     <button
       type="button"
-      className="btn-secondary inline-flex h-10 w-10 shrink-0 items-center justify-center px-0"
+      className="btn-ghost btn-sm shrink-0 px-2"
       aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
       title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
       onClick={() => {

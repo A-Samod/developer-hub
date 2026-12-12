@@ -3,7 +3,7 @@
 import { usePathname } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import AppLogo from '@/components/layout/AppLogo';
-import GlobalSearch from '@/components/layout/GlobalSearch';
+import CommandPalette from '@/components/layout/CommandPalette';
 import Sidebar from '@/components/layout/Sidebar';
 import ToastProvider from '@/components/ui/ToastProvider';
 
@@ -49,22 +49,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [menuOpen]);
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        window.dispatchEvent(new Event('developer-hub:focus-search'));
-      }
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
 
   return (
     <div className="flex min-h-screen">
       <ToastProvider />
+      <CommandPalette />
       <div className="hidden lg:flex lg:sticky lg:top-0 lg:h-screen lg:shrink-0">
-        <Sidebar current={current} />
+        <Suspense fallback={null}>
+          <Sidebar current={current} />
+        </Suspense>
       </div>
 
       <div
@@ -73,12 +66,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }`}
         aria-hidden={!menuOpen}
       >
-        <Sidebar
-          current={current}
-          mobile
-          onClose={() => setMenuOpen(false)}
-          onNavigate={() => setMenuOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <Sidebar
+            current={current}
+            mobile
+            onClose={() => setMenuOpen(false)}
+            onNavigate={() => setMenuOpen(false)}
+          />
+        </Suspense>
       </div>
 
       {menuOpen && (
@@ -94,7 +89,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-3 lg:hidden">
           <button
             type="button"
-            className="btn-secondary min-h-10 min-w-10 px-2"
+            className="btn-ghost min-h-10 min-w-10 px-2"
             aria-label="Open menu"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen(true)}
@@ -112,18 +107,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {current === 'dashboard' ? 'Home' : current || 'Search'}
             </div>
           </div>
-          <Suspense fallback={null}>
-            <GlobalSearch compact />
-          </Suspense>
+          <button
+            type="button"
+            className="btn-ghost ml-auto min-h-10 min-w-10 px-2"
+            aria-label="Search or run a command"
+            onClick={() => window.dispatchEvent(new Event('developer-hub:open-palette'))}
+          >
+            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="1.8" />
+              <path d="M20 20l-3.5-3.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </button>
         </header>
 
-        <div className="sticky top-0 z-20 hidden border-b border-[var(--color-border)] bg-[var(--color-panel)] px-8 py-3 lg:block">
-          <Suspense fallback={null}>
-            <GlobalSearch />
-          </Suspense>
-        </div>
-
-        <main className="flex-1 px-3 py-5 sm:px-4 sm:py-7 lg:px-8 lg:py-8">{children}</main>
+        <main className="flex-1 px-3 py-5 sm:px-5 sm:py-6 lg:px-8 lg:pb-9 lg:pt-6">{children}</main>
       </div>
     </div>
   );
