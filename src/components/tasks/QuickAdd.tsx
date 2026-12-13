@@ -1,6 +1,6 @@
 'use client';
 
-import { forwardRef, useMemo, useState } from 'react';
+import { forwardRef, useMemo, useState, useId } from 'react';
 import { todayDate } from '@/lib/dates';
 import { useHub } from '@/lib/hub/HubProvider';
 import { parseQuickAdd, type QuickAddToken } from '@/lib/quickAdd';
@@ -27,8 +27,16 @@ const TOKEN_LABEL: Record<QuickAddToken['type'], string> = {
  */
 const QuickAdd = forwardRef<
   HTMLInputElement,
-  { onCreated?: (task: Task) => void; defaults?: Partial<Task>; placeholder?: string }
->(function QuickAdd({ onCreated, defaults, placeholder }, ref) {
+  {
+    onCreated?: (task: Task) => void;
+    defaults?: Partial<Task>;
+    placeholder?: string;
+    /** 'inline': slim dashed row (Home's Today planned card). */
+    variant?: 'full' | 'inline';
+  }
+>(function QuickAdd({ onCreated, defaults, placeholder, variant = 'full' }, ref) {
+  const inline = variant === 'inline';
+  const inputId = useId();
   const hub = useHub();
   const prefs = usePreferences();
   const [text, setText] = useState('');
@@ -102,10 +110,14 @@ const QuickAdd = forwardRef<
   return (
     <section
       aria-label="Quick add"
-      className="mb-4 rounded-xl border-[1.5px] border-[var(--color-border)] bg-[var(--color-panel)] px-4 py-3 transition focus-within:border-[var(--color-accent)] focus-within:shadow-[0_0_0_4px_var(--color-accent-soft)]"
+      className={
+        inline
+          ? 'rounded-[10px] border border-dashed border-[var(--color-border)] px-3 py-1 transition focus-within:border-solid focus-within:border-[var(--color-accent)] focus-within:shadow-[0_0_0_3px_var(--color-accent-soft)]'
+          : 'mb-4 rounded-xl border-[1.5px] border-[var(--color-border)] bg-[var(--color-panel)] px-4 py-3 transition focus-within:border-[var(--color-accent)] focus-within:shadow-[0_0_0_4px_var(--color-accent-soft)]'
+      }
     >
-      <div className="flex items-center gap-2">
-        <label htmlFor="quick-add" className="section-label flex-1 !text-[var(--color-accent)]">
+      <div className={inline ? 'sr-only' : 'flex items-center gap-2'}>
+        <label htmlFor={inputId} className="section-label flex-1 !text-[var(--color-accent)]">
           Quick add
         </label>
         <button
@@ -118,10 +130,18 @@ const QuickAdd = forwardRef<
         </button>
       </div>
       <div className="flex items-center gap-2">
+        {inline && (
+          <span className="font-semibold text-[var(--color-accent)]" aria-hidden>
+            +
+          </span>
+        )}
         <input
-          id="quick-add"
+          id={inputId}
           ref={ref}
-          className="min-w-0 flex-1 bg-transparent py-[7px] text-base font-medium outline-none placeholder:font-normal placeholder:text-[var(--color-muted)]"
+          className={`min-w-0 flex-1 bg-transparent outline-none placeholder:font-normal placeholder:text-[var(--color-muted)] ${
+            inline ? 'py-[6px] text-sm' : 'py-[7px] text-base font-medium'
+          }`}
+         
           placeholder={placeholder ?? 'Add a task… e.g. Fix parser @project #bug !high fri 14:00-15:00 ~2h'}
           value={text}
           onChange={(e) => setText(e.target.value)}

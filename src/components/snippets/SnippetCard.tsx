@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import CodeBlock from '@/components/markdown/CodeBlock';
 import CopyCodeButton from '@/components/snippets/CopyCodeButton';
-import { toneBg, toneText } from '@/components/tasks/TaskMeta';
+import { toneBg, toneText } from '@/lib/tone';
+import CategoryChip, { TagChip } from '@/components/ui/CategoryChip';
 import { formatDate } from '@/lib/dates';
 import RowOverflowMenu from '@/components/ui/RowOverflowMenu';
 import { codePreviewLines } from '@/lib/textPreview';
@@ -35,9 +36,9 @@ export default function SnippetCard({
   const showCategory = !!category && !categoryDuplicatesLanguage;
 
   return (
-    <article className="group panel flex flex-col gap-2.5 p-3.5 transition hover:border-[#c9ced8]">
+    <article className="group panel flex flex-col gap-2.5 p-3.5 transition hover:border-[var(--color-border-hover)]">
       <div className="flex items-start gap-2">
-        <Link href={`/snippets/${snippet.id}`} className="min-w-0 flex-1">
+        <Link href={`/snippets/${snippet.id}`} className="min-w-0 flex-1 hover:text-[var(--color-accent)]">
           <h3 className="text-[15px] font-semibold leading-[1.35]">{snippet.title}</h3>
         </Link>
         <button
@@ -61,22 +62,20 @@ export default function SnippetCard({
         </span>
       </div>
 
-      <div className="flex flex-wrap gap-1.5 text-xs">
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <span className="rounded-md bg-[var(--color-chip)] px-[7px] py-px text-[var(--color-chip-text)]">{languageLabel}</span>
         {project && (
           <span className="rounded-md px-[7px] py-px" style={{ color: toneText(project.color), background: toneBg(project.color) }}>
             {project.name}
           </span>
         )}
-        {showCategory && category && <span style={{ color: toneText(category.color) }}>● {category.name}</span>}
+        {showCategory && category && <CategoryChip name={category.name} color={category.color} />}
         {snippet.tags.slice(0, 3).map((t) => (
-          <span key={t} className="text-[var(--color-muted)]">
-            {t}
-          </span>
+          <TagChip key={t} name={t} />
         ))}
       </div>
 
-      <Link href={`/snippets/${snippet.id}`} className="block h-[112px] overflow-hidden rounded-lg [&_pre]:!m-0 [&_pre]:!text-xs">
+      <Link href={`/snippets/${snippet.id}`} className="block h-[112px] overflow-hidden rounded-lg transition hover:opacity-90 [&_pre]:!m-0 [&_pre]:!text-xs">
         <CodeBlock code={preview} language={snippet.language} showCopy={false} />
       </Link>
 

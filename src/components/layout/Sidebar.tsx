@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ThemeIconButton } from '@/components/layout/ThemeToggle';
 import WorkspaceSwitcher from '@/components/workspace/WorkspaceSwitcher';
@@ -95,7 +95,9 @@ export default function Sidebar({
 }: Props) {
   const hub = useHub();
   const searchParams = useSearchParams();
-  const activeProject = current === 'tasks' ? searchParams.get('project') : null;
+  const pathname = usePathname();
+  const activeProject =
+    current === 'projects' ? pathname.split('/')[2] : current === 'tasks' ? searchParams.get('project') : null;
   const activeView = current === 'tasks' ? searchParams.get('view') : null;
   const projects = hub.listProjects();
   const [email, setEmail] = useState('');
@@ -131,13 +133,13 @@ export default function Sidebar({
     `flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm transition ${
       active
         ? 'bg-[var(--color-accent-soft)] font-semibold text-[var(--color-accent)]'
-        : 'text-[var(--color-chip-text)] hover:bg-[var(--color-surface)] hover:text-[var(--color-ink)]'
+        : 'text-[var(--color-chip-text)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]'
     }`;
   const subItem = (active: boolean) =>
     `flex items-center gap-2 rounded-lg px-2.5 py-[7px] text-[13px] transition ${
       active
         ? 'bg-[var(--color-accent-soft)] font-medium text-[var(--color-accent)]'
-        : 'text-[var(--color-chip-text)] hover:bg-[var(--color-surface)] hover:text-[var(--color-ink)]'
+        : 'text-[var(--color-chip-text)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]'
     }`;
 
   return (
@@ -160,7 +162,7 @@ export default function Sidebar({
 
       <button
         type="button"
-        className="mb-2 flex w-full items-center gap-2 rounded-lg border border-[var(--color-border)] px-2.5 py-[7px] text-left text-[13px] text-[var(--color-muted)] transition hover:border-[#c9ced8] hover:text-[var(--color-ink)]"
+        className="mb-2 flex w-full items-center gap-2 rounded-lg border border-[var(--color-border)] px-2.5 py-[7px] text-left text-[13px] text-[var(--color-muted)] transition hover:border-[var(--color-border-hover)] hover:text-[var(--color-ink)]"
         onClick={() => {
           onNavigate?.();
           window.dispatchEvent(new Event('developer-hub:open-palette'));
@@ -221,7 +223,7 @@ export default function Sidebar({
         {projects.length === 0 ? (
           <p className="px-2.5 py-1 text-xs text-[var(--color-muted)]">
             No projects yet.{' '}
-            <Link href="/settings#projects" className="text-[var(--color-accent)]" onClick={() => onNavigate?.()}>
+            <Link href="/settings#projects" className="text-[var(--color-accent)] hover:underline" onClick={() => onNavigate?.()}>
               Add one
             </Link>
           </p>
@@ -231,7 +233,7 @@ export default function Sidebar({
             return (
               <Link
                 key={p.id}
-                href={`/tasks?project=${p.id}`}
+                href={`/projects/${p.id}`}
                 onClick={() => onNavigate?.()}
                 className={subItem(activeProject === p.id)}
               >

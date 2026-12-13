@@ -10,6 +10,8 @@ import CopyCodeButton from '@/components/snippets/CopyCodeButton';
 import { confirmToast } from '@/lib/confirm';
 import RowOverflowMenu from '@/components/ui/RowOverflowMenu';
 import ViewToggle from '@/components/ui/ViewToggle';
+import GridSizeToggle from '@/components/ui/GridSizeToggle';
+import { GRID_CLASS, useGridColumns } from '@/lib/useGridColumns';
 import LoadMoreButton from '@/components/ui/LoadMoreButton';
 import SelectDropdown from '@/components/ui/SelectDropdown';
 import { useHub } from '@/lib/hub/HubProvider';
@@ -20,14 +22,16 @@ import { formatSnippetLanguage, SNIPPET_LANGUAGES } from '@/types/models';
 
 type SortKey = 'updated' | 'title';
 
-export default function SnippetsPage() {
+/** `projectScope`: shown inside a project page — locked to that project, no page header. */
+export default function SnippetsPage({ projectScope }: { projectScope?: string } = {}) {
   const hub = useHub();
   const categories = useMemo(() => hub.listCategories('snippet'), [hub, hub.state.categories]);
   const [query, setQuery] = useState('');
   const [language, setLanguage] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [projectId, setProjectId] = useState('');
+  const [gridCols, setGridCols] = useGridColumns('snippets');
+  const [projectId, setProjectId] = useState(projectScope ?? '');
   const [layout, setLayout] = useViewMode('snippets', 'grid');
   const [expanded, setExpanded] = useState<string | null>(null);
   const [sort, setSort] = useState<SortKey>('updated');
@@ -105,11 +109,14 @@ export default function SnippetsPage() {
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className={projectScope ? 'hidden' : ''}>
           <h1 className="page-title">Snippets</h1>
           <p className="page-subtitle">{hub.workspace?.name} · reusable commands, scripts and prompts</p>
         </div>
-        <Link href="/snippets/new" className="btn-primary">
+        <Link
+          href={projectScope ? `/snippets/new?project=${projectScope}` : '/snippets/new'}
+          className="btn-primary ml-auto"
+        >
           New snippet
         </Link>
       </div>
@@ -136,17 +143,27 @@ export default function SnippetsPage() {
           onChange={setLanguage}
           options={[
             { value: '', label: 'All' },
-            ...SNIPPET_LANGUAGES.map((lang) => ({ value: lang, label: formatSnippetLanguage(lang) })),
+            ...SNIPPET_LANGUAGES.map((lang) => ({
+              value: lang,
+              label: formatSnippetLanguage(lang),
+            })),
           ]}
         />
-        <ProjectSelect variant="toolbar" value={projectId} onChange={setProjectId} allowAll />
+        {!projectScope && <ProjectSelect variant="toolbar" value={projectId} onChange={setProjectId} allowAll />}
         <SelectDropdown
           aria-label="Category"
           variant="toolbar"
           prefix="Category"
           value={categoryId}
           onChange={setCategoryId}
-          options={[{ value: '', label: 'All' }, ...categories.map((c) => ({ value: c.id, label: c.name, color: c.color }))]}
+          options={[
+            { value: '', label: 'All' },
+            ...categories.map((c) => ({
+              value: c.id,
+              label: c.name,
+              color: c.color,
+            })),
+          ]}
         />
         <SelectDropdown
           aria-label="Sort"
@@ -167,23 +184,23 @@ export default function SnippetsPage() {
         >
           ★ Favorites
         </button>
+        {layout !== 'list' && <GridSizeToggle value={gridCols} onChange={setGridCols} />}
         <ViewToggle value={layout === 'board' ? 'grid' : layout} options={['list', 'grid']} onChange={setLayout} />
       </div>
-
 
       {hub.state.snippets.length === 0 ? (
         <div className="panel px-5 py-10 text-center">
           <p className="font-medium">No snippets yet</p>
-          <p className="mt-1 text-sm text-[var(--color-muted)]">
-            Save your first command or code block.
-          </p>
+          <p className="mt-1 text-sm text-[var(--color-muted)]">Save your first command or code block.</p>
           <Link href="/snippets/new" className="btn-primary mt-4 inline-flex">
             New snippet
           </Link>
         </div>
       ) : snippets.length === 0 && hasFilters ? (
         <div className="panel px-5 py-10 text-center text-sm text-[var(--color-muted)]">
-          No snippets match your filters
+          {projectScope && !query && !language && !categoryId && !favoritesOnly
+            ? 'No snippets in this project yet'
+            : 'No snippets match your filters'}
         </div>
       ) : (
         <>
@@ -194,18 +211,21 @@ export default function SnippetsPage() {
                 const project = hub.getProject(snippet.project_id);
                 const open = expanded === snippet.id;
                 return (
-                  <li key={snippet.id} className="px-4 py-3">
+                  <li key={snippet.id} className="px-4 py-3 transition hover:bg-[var(--color-hover)]">
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
-                        className="w-5 shrink-0 text-xs text-[var(--color-muted)]"
+                        className="w-5 shrink-0 rounded text-xs text-[var(--color-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
                         aria-label={open ? 'Hide code' : 'Show code'}
                         aria-expanded={open}
                         onClick={() => setExpanded(open ? null : snippet.id)}
                       >
                         {open ? '▾' : '▸'}
                       </button>
-                      <Link href={`/snippets/${snippet.id}`} className="min-w-0 flex-1">
+                      <Link
+                        href={`/snippets/${snippet.id}`}
+                        className="min-w-0 flex-1 hover:text-[var(--color-accent)]"
+                      >
                         <span className="block truncate font-medium">
                           {snippet.is_favorite && (
                             <span className="mr-1 text-[var(--color-favorite)]" aria-label="Favorite">
@@ -236,7 +256,11 @@ export default function SnippetsPage() {
                               if (copy) toastSuccess('Snippet duplicated');
                             },
                           },
-                          { label: 'Delete…', onClick: () => void confirmDelete(snippet.id), danger: true },
+                          {
+                            label: 'Delete…',
+                            onClick: () => void confirmDelete(snippet.id),
+                            danger: true,
+                          },
                         ]}
                       />
                     </div>
@@ -250,27 +274,31 @@ export default function SnippetsPage() {
               })}
             </ul>
           ) : (
-          <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fill,minmax(290px,1fr))]">
-            {visibleSnippets.map((snippet) => {
-              const cat = categories.find((c) => c.id === snippet.category_id);
-              return (
-                <SnippetCard
-                  key={snippet.id}
-                  snippet={snippet}
-                  category={cat}
-                  project={hub.getProject(snippet.project_id)}
-                  onToggleFavorite={() =>
-                    void hub.updateSnippet(snippet.id, { is_favorite: !snippet.is_favorite })
-                  }
-                  onDuplicate={async () => {
-                    const copy = await hub.duplicateSnippet(snippet.id);
-                    if (copy) toastSuccess('Snippet duplicated');
-                  }}
-                  onDelete={() => void confirmDelete(snippet.id)}
-                />
-              );
-            })}
-          </div>
+            <div className="@container">
+              <div className={GRID_CLASS[gridCols]}>
+                {visibleSnippets.map((snippet) => {
+                  const cat = categories.find((c) => c.id === snippet.category_id);
+                  return (
+                    <SnippetCard
+                      key={snippet.id}
+                      snippet={snippet}
+                      category={cat}
+                      project={hub.getProject(snippet.project_id)}
+                      onToggleFavorite={() =>
+                        void hub.updateSnippet(snippet.id, {
+                          is_favorite: !snippet.is_favorite,
+                        })
+                      }
+                      onDuplicate={async () => {
+                        const copy = await hub.duplicateSnippet(snippet.id);
+                        if (copy) toastSuccess('Snippet duplicated');
+                      }}
+                      onDelete={() => void confirmDelete(snippet.id)}
+                    />
+                  );
+                })}
+              </div>
+            </div>
           )}
           <LoadMoreButton
             hasMore={hasMore}

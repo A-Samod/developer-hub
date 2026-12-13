@@ -8,7 +8,10 @@ import ViewToggle from '@/components/ui/ViewToggle';
 import LoadMoreButton from '@/components/ui/LoadMoreButton';
 import RowOverflowMenu from '@/components/ui/RowOverflowMenu';
 import SelectDropdown from '@/components/ui/SelectDropdown';
-import { toneText } from '@/components/tasks/TaskMeta';
+import { toneText } from '@/lib/tone';
+import CategoryChip, { TagChip } from '@/components/ui/CategoryChip';
+import GridSizeToggle from '@/components/ui/GridSizeToggle';
+import { GRID_CLASS, useGridColumns } from '@/lib/useGridColumns';
 import { formatRelativeTime } from '@/lib/dates';
 import { useHub } from '@/lib/hub/HubProvider';
 import { stripMarkdownPreview } from '@/lib/textPreview';
@@ -31,13 +34,15 @@ const SENSITIVE_DOTS = '•••••••• ••••••••••�
 
 type SortKey = 'updated' | 'title';
 
-export default function NotesPage() {
+/** `projectScope`: shown inside a project page — locked to that project, no page header. */
+export default function NotesPage({ projectScope }: { projectScope?: string } = {}) {
   const hub = useHub();
   const categories = useMemo(() => hub.listCategories('note'), [hub, hub.state.categories]);
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [projectId, setProjectId] = useState('');
+  const [gridCols, setGridCols] = useGridColumns('notes');
+  const [projectId, setProjectId] = useState(projectScope ?? '');
   const [layout, setLayout] = useViewMode('notes', 'grid');
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   const [sort, setSort] = useState<SortKey>('updated');
@@ -58,15 +63,12 @@ export default function NotesPage() {
     if (categoryId) items = items.filter((n) => n.category_id === categoryId);
     if (favoritesOnly) items = items.filter((n) => n.is_favorite);
     if (projectId) items = items.filter((n) => n.project_id === projectId);
-    items.sort((a, b) =>
-      sort === 'title' ? a.title.localeCompare(b.title) : b.updated_at.localeCompare(a.updated_at),
-    );
+    items.sort((a, b) => (sort === 'title' ? a.title.localeCompare(b.title) : b.updated_at.localeCompare(a.updated_at)));
     return items;
   }, [hub.state.notes, query, categoryId, favoritesOnly, sort, projectId]);
 
   const filterKey = `${query}|${categoryId}|${favoritesOnly}|${sort}|${projectId}`;
-  const { visibleItems: visibleNotes, hasMore, remaining, loadMore, total, visibleCount } =
-    useLoadMore(notes, filterKey);
+  const { visibleItems: visibleNotes, hasMore, remaining, loadMore, total, visibleCount } = useLoadMore(notes, filterKey);
 
   const extras = useMemo(() => {
     const files = new Map<string, { images: number; other: number }>();
@@ -103,7 +105,7 @@ export default function NotesPage() {
     const linked = extras.tasks.get(note.id) ?? [];
     return (
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--color-muted)]">
-        {cat && <span style={{ color: toneText(cat.color) }}>● {cat.name}</span>}
+        {cat && <CategoryChip name={cat.name} color={cat.color} />}
         {project && <span style={{ color: toneText(project.color) }}>■ {project.name}</span>}
         {f && f.images > 0 && (
           <span>
@@ -115,10 +117,15 @@ export default function NotesPage() {
             {f.other} file{f.other === 1 ? '' : 's'}
           </span>
         )}
-        {linked.length > 0 && <span>linked to {linked.slice(0, 2).join(', ')}{linked.length > 2 ? '…' : ''}</span>}
+        {linked.length > 0 && (
+          <span>
+            linked to {linked.slice(0, 2).join(', ')}
+            {linked.length > 2 ? '…' : ''}
+          </span>
+        )}
         {note.is_sensitive && !revealed.has(note.id) && <span>hidden on Home and in search previews</span>}
         {note.tags.slice(0, 3).map((t) => (
-          <span key={t}>{t}</span>
+          <TagChip key={t} name={t} />
         ))}
       </div>
     );
@@ -129,11 +136,7 @@ export default function NotesPage() {
     const text = hidden ? SENSITIVE_DOTS : notePreview(note);
     const code = !hidden && /^(sudo |docker |npm |git |cd |ssh |curl )/.test(text);
     return (
-      <p
-        className={`text-[13px] text-[var(--color-muted)] ${clamp} ${hidden ? 'tracking-[0.12em]' : ''} ${
-          code ? 'font-mono' : ''
-        }`}
-      >
+      <p className={`text-[13px] text-[var(--color-muted)] ${clamp} ${hidden ? 'tracking-[0.12em]' : ''} ${code ? 'font-mono' : ''}`}>
         {text || 'Empty note'}
       </p>
     );
@@ -204,16 +207,16 @@ export default function NotesPage() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className={projectScope ? 'hidden' : ''}>
           <h1 className="page-title">Notes</h1>
           <p className="page-subtitle">{hub.workspace?.name} · runbooks, environment info and technical docs</p>
         </div>
-        <Link href="/notes/new" className="btn-primary">
+        <Link href={projectScope ? `/notes/new?project=${projectScope}` : '/notes/new'} className="btn-primary ml-auto">
           New note
         </Link>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <label className="flex min-w-[220px] flex-[1_1_260px] items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 text-sm text-[var(--color-muted)] focus-within:border-[var(--color-accent)] focus-within:ring-2 focus-within:ring-[var(--color-accent-soft)]">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
             <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="1.8" />
@@ -227,14 +230,21 @@ export default function NotesPage() {
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
-        <ProjectSelect variant="toolbar" value={projectId} onChange={setProjectId} allowAll />
+        {!projectScope && <ProjectSelect variant="toolbar" value={projectId} onChange={setProjectId} allowAll />}
         <SelectDropdown
           aria-label="Category"
           variant="toolbar"
           prefix="Category"
           value={categoryId}
           onChange={setCategoryId}
-          options={[{ value: '', label: 'All' }, ...categories.map((c) => ({ value: c.id, label: c.name, color: c.color }))]}
+          options={[
+            { value: '', label: 'All' },
+            ...categories.map((c) => ({
+              value: c.id,
+              label: c.name,
+              color: c.color,
+            })),
+          ]}
         />
         <SelectDropdown
           aria-label="Sort"
@@ -255,9 +265,9 @@ export default function NotesPage() {
         >
           ★ Favorites
         </button>
+        {layout !== 'list' && <GridSizeToggle value={gridCols} onChange={setGridCols} />}
         <ViewToggle value={layout === 'board' ? 'grid' : layout} options={['list', 'grid']} onChange={setLayout} />
       </div>
-
 
       {hub.state.notes.length === 0 ? (
         <div className="panel px-5 py-10 text-center">
@@ -268,50 +278,61 @@ export default function NotesPage() {
           </Link>
         </div>
       ) : notes.length === 0 && hasFilters ? (
-        <div className="panel px-5 py-10 text-center text-sm text-[var(--color-muted)]">No notes match your filters</div>
+        <div className="panel px-5 py-10 text-center text-sm text-[var(--color-muted)]">
+          {projectScope && !query && !categoryId && !favoritesOnly ? 'No notes in this project yet' : 'No notes match your filters'}
+        </div>
       ) : (
         <>
           {layout !== 'list' ? (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {visibleNotes.map((note) => (
-                <article key={note.id} className="group panel flex flex-col gap-2 p-4 transition hover:border-[#c9ced8]">
-                  <div className="flex items-start gap-2">
-                    <Link href={`/notes/${note.id}`} className="min-w-0 flex-1">
-                      <h3 className="line-clamp-2 text-[15px] font-semibold">{note.title}</h3>
-                    </Link>
-                    {note.is_favorite && (
-                      <span className="text-sm text-[var(--color-favorite)]" aria-label="Favorite">
-                        ★
+            <div className="@container">
+              <div className={GRID_CLASS[gridCols]}>
+                {visibleNotes.map((note) => (
+                  <article key={note.id} className="group panel flex flex-col gap-2 p-4 transition hover:border-[var(--color-border-hover)]">
+                    <div className="flex items-start gap-2">
+                      <Link href={`/notes/${note.id}`} className="min-w-0 flex-1 hover:text-[var(--color-accent)]">
+                        <h3 className="line-clamp-2 text-[15px] font-semibold">{note.title}</h3>
+                      </Link>
+                      {note.is_favorite && (
+                        <span className="text-sm text-[var(--color-favorite)]" aria-label="Favorite">
+                          ★
+                        </span>
+                      )}
+                      {sensitiveBadge(note)}
+                      <span className="sm:opacity-0 sm:transition sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+                        <RowOverflowMenu
+                          items={[
+                            { label: 'Edit', href: `/notes/${note.id}` },
+                            {
+                              label: 'Delete…',
+                              onClick: () => void confirmDelete(note.id),
+                              danger: true,
+                            },
+                          ]}
+                        />
                       </span>
-                    )}
-                    {sensitiveBadge(note)}
-                    <span className="sm:opacity-0 sm:transition sm:group-hover:opacity-100 sm:focus-within:opacity-100">
-                      <RowOverflowMenu
-                        items={[
-                          { label: 'Edit', href: `/notes/${note.id}` },
-                          { label: 'Delete…', onClick: () => void confirmDelete(note.id), danger: true },
-                        ]}
-                      />
-                    </span>
-                  </div>
-                  <Link href={`/notes/${note.id}`} className="flex-1">
-                    {previewOf(note, 'line-clamp-4')}
-                  </Link>
-                  {metaLine(note)}
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <span className="text-xs text-[var(--color-muted)]">{formatRelativeTime(note.updated_at)}</span>
-                    {revealButton(note)}
-                  </div>
-                </article>
-              ))}
+                    </div>
+                    <Link href={`/notes/${note.id}`} className="flex-1">
+                      {previewOf(note, 'line-clamp-4')}
+                    </Link>
+                    {metaLine(note)}
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className="text-xs text-[var(--color-muted)]">{formatRelativeTime(note.updated_at)}</span>
+                      {revealButton(note)}
+                    </div>
+                  </article>
+                ))}
+              </div>
             </div>
           ) : (
             <section className="panel overflow-hidden">
               {visibleNotes.map((note) => (
-                <div key={note.id} className="group flex gap-3.5 border-b border-[#eef0f3] px-[18px] py-3.5 last:border-b-0 hover:bg-[var(--color-surface)] dark:border-[var(--color-border)]">
+                <div
+                  key={note.id}
+                  className="group flex gap-3.5 border-b border-[#eef0f3] px-[18px] py-3.5 last:border-b-0 hover:bg-[var(--color-hover)] dark:border-[var(--color-border)]"
+                >
                   <Link href={`/notes/${note.id}`} className="flex min-w-0 flex-1 flex-col gap-1">
                     <span className="flex flex-wrap items-center gap-2">
-                      <span className="text-[15px] font-semibold">{note.title}</span>
+                      <span className="text-[15px] font-semibold group-hover:text-[var(--color-accent)]">{note.title}</span>
                       {note.is_favorite && (
                         <span className="text-sm leading-none text-[var(--color-favorite)]" aria-label="Favorite">
                           ★
@@ -329,7 +350,11 @@ export default function NotesPage() {
                         <RowOverflowMenu
                           items={[
                             { label: 'Edit', href: `/notes/${note.id}` },
-                            { label: 'Delete…', onClick: () => void confirmDelete(note.id), danger: true },
+                            {
+                              label: 'Delete…',
+                              onClick: () => void confirmDelete(note.id),
+                              danger: true,
+                            },
                           ]}
                         />
                       </span>
@@ -340,14 +365,7 @@ export default function NotesPage() {
               ))}
             </section>
           )}
-          <LoadMoreButton
-            hasMore={hasMore}
-            remaining={remaining}
-            total={total}
-            visibleCount={visibleCount}
-            onLoadMore={loadMore}
-            itemLabel="notes"
-          />
+          <LoadMoreButton hasMore={hasMore} remaining={remaining} total={total} visibleCount={visibleCount} onLoadMore={loadMore} itemLabel="notes" />
         </>
       )}
 

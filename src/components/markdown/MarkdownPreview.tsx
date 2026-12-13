@@ -74,7 +74,7 @@ export default function MarkdownPreview({ content }: { content: string }) {
             return (
               <a
                 href={href}
-                className="text-[var(--color-accent)] underline underline-offset-2"
+                className="text-[var(--color-accent)] underline underline-offset-2 hover:opacity-80"
                 {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
                 {...props}
               >
@@ -114,7 +114,7 @@ function AttachmentLink({ href, children }: { href: string; children: React.Reac
       href={url ?? '#'}
       target="_blank"
       rel="noopener noreferrer"
-      className="text-[var(--color-accent)] underline underline-offset-2"
+      className="text-[var(--color-accent)] underline underline-offset-2 hover:opacity-80"
       onClick={(e) => !url && e.preventDefault()}
     >
       {children}

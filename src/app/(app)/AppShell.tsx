@@ -12,6 +12,7 @@ function currentFromPath(pathname: string): string {
   if (pathname.startsWith('/notes')) return 'notes';
   if (pathname.startsWith('/snippets')) return 'snippets';
   if (pathname.startsWith('/tasks')) return 'tasks';
+  if (pathname.startsWith('/projects')) return 'projects';
   if (pathname.startsWith('/settings')) return 'settings';
   return '';
 }

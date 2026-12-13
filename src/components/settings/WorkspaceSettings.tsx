@@ -62,7 +62,25 @@ function WorkspaceRow({ ws }: { ws: Workspace }) {
   );
 }
 
-function ProjectRow({ project, onDelete }: { project: Project; onDelete: () => void }) {
+type ReorderProps = {
+  index: number;
+  count: number;
+  onMove: (to: number) => void;
+  dragging: boolean;
+  onDragStart: () => void;
+  onDragEnter: () => void;
+  onDragEnd: () => void;
+};
+
+function ProjectRow({
+  project,
+  onDelete,
+  reorder,
+}: {
+  project: Project;
+  onDelete: () => void;
+  reorder: ReorderProps;
+}) {
   const hub = useHub();
   const [name, setName] = useState(project.name);
   const [repo, setRepo] = useState(project.repo_url ?? '');
@@ -88,7 +106,49 @@ function ProjectRow({ project, onDelete }: { project: Project; onDelete: () => v
   }
 
   return (
-    <li className={`grid gap-3 px-4 py-3 md:grid-cols-[1fr_1.4fr_auto_auto] md:items-center ${project.archived_at ? 'opacity-60' : ''}`}>
+    <li
+      className={`grid gap-3 px-4 py-3 md:grid-cols-[auto_1fr_1.4fr_auto_auto] md:items-center ${project.archived_at ? 'opacity-60' : ''} ${
+        reorder.dragging ? 'bg-[var(--color-accent-soft)]' : ''
+      }`}
+      onDragEnter={reorder.onDragEnter}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => e.preventDefault()}
+    >
+      <div className="flex items-center gap-0.5">
+        <span
+          draggable
+          onDragStart={(e) => {
+            e.dataTransfer.effectAllowed = 'move';
+            reorder.onDragStart();
+          }}
+          onDragEnd={reorder.onDragEnd}
+          className="cursor-grab px-1 text-[var(--color-muted)] active:cursor-grabbing"
+          title="Drag to reorder"
+          aria-hidden
+        >
+          ⋮⋮
+        </span>
+        <div className="flex flex-col">
+          <button
+            type="button"
+            className="h-4 px-1 text-[10px] leading-none text-[var(--color-muted)] hover:text-[var(--color-ink)] disabled:opacity-30"
+            aria-label={`Move ${project.name} up`}
+            disabled={reorder.index === 0}
+            onClick={() => reorder.onMove(reorder.index - 1)}
+          >
+            ▲
+          </button>
+          <button
+            type="button"
+            className="h-4 px-1 text-[10px] leading-none text-[var(--color-muted)] hover:text-[var(--color-ink)] disabled:opacity-30"
+            aria-label={`Move ${project.name} down`}
+            disabled={reorder.index === reorder.count - 1}
+            onClick={() => reorder.onMove(reorder.index + 1)}
+          >
+            ▼
+          </button>
+        </div>
+      </div>
       <div>
         <input className="input" aria-label="Project name" value={name} onChange={(e) => setName(e.target.value)} />
         <p className="mt-1 text-xs text-[var(--color-muted)]">
@@ -126,6 +186,26 @@ export default function WorkspaceSettings() {
   const [newRepo, setNewRepo] = useState('');
   const [newColor, setNewColor] = useState('#0ea5e9');
   const projects = hub.listProjects({ includeArchived: true });
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dragOrder, setDragOrder] = useState<string[] | null>(null);
+  const orderedProjects = dragOrder
+    ? dragOrder.map((id) => projects.find((p) => p.id === id)).filter((p): p is Project => !!p)
+    : projects;
+
+  async function saveOrder(ids: string[]) {
+    try {
+      await hub.reorderProjects(ids);
+    } catch (e) {
+      toastError(e instanceof Error ? e.message : 'Could not save the order');
+    }
+  }
+
+  function move(from: number, to: number) {
+    const ids = projects.map((p) => p.id);
+    const [id] = ids.splice(from, 1);
+    ids.splice(to, 0, id);
+    void saveOrder(ids);
+  }
   const storageBytes = hub.allState.attachments.reduce((sum, a) => sum + a.size_bytes, 0);
 
   useEffect(() => {
@@ -181,7 +261,7 @@ export default function WorkspaceSettings() {
       <section className="mb-8 scroll-mt-20" id="projects">
         <h2 className={`mb-1 ${sectionTitle}`}>Projects · {hub.workspace?.name}</h2>
         <p className="mb-3 text-sm text-[var(--color-muted)]">
-          Clients or products inside this workspace. Tasks, notes and snippets can belong to one.
+          Clients or products inside this workspace. Tasks, notes and snippets can belong to one. Drag ⋮⋮ (or use ▲ ▼) to set the order shown in the sidebar.
         </p>
         <div className="panel mb-3 grid gap-3 p-4 md:grid-cols-[1fr_1.4fr_auto_auto] md:items-center">
           <input
@@ -204,8 +284,37 @@ export default function WorkspaceSettings() {
         </div>
         {projects.length > 0 && (
           <ul className="panel divide-y divide-[var(--color-border)]">
-            {projects.map((p) => (
-              <ProjectRow key={p.id} project={p} onDelete={() => void confirmDelete(p)} />
+            {orderedProjects.map((p, index) => (
+              <ProjectRow
+                key={p.id}
+                project={p}
+                onDelete={() => void confirmDelete(p)}
+                reorder={{
+                  index,
+                  count: orderedProjects.length,
+                  onMove: (to) => move(index, to),
+                  dragging: dragId === p.id,
+                  onDragStart: () => {
+                    setDragId(p.id);
+                    setDragOrder(projects.map((x) => x.id));
+                  },
+                  onDragEnter: () => {
+                    if (!dragId || dragId === p.id) return;
+                    setDragOrder((order) => {
+                      if (!order) return order;
+                      const next = order.filter((id) => id !== dragId);
+                      next.splice(next.indexOf(p.id) + (order.indexOf(dragId) < order.indexOf(p.id) ? 1 : 0), 0, dragId);
+                      return next;
+                    });
+                  },
+                  onDragEnd: () => {
+                    const order = dragOrder;
+                    setDragId(null);
+                    setDragOrder(null);
+                    if (order && order.join() !== projects.map((x) => x.id).join()) void saveOrder(order);
+                  },
+                }}
+              />
             ))}
           </ul>
         )}

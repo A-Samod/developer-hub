@@ -52,6 +52,13 @@ export default function SnippetFormPage({ snippetId }: { snippetId?: string }) {
     setProjectId(existing.project_id ?? '');
   }, [existing?.id]);
 
+  // "New snippet" from a project page: start in that project.
+  useEffect(() => {
+    if (snippetId) return;
+    const project = new URLSearchParams(window.location.search).get('project');
+    if (project) setProjectId((v) => v || project);
+  }, [snippetId]);
+
   useEffect(() => {
     if (!existing || dirty) return;
     setCategoryId(existing.category_id ?? '');
