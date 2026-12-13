@@ -578,24 +578,38 @@ export default function TaskEditor({
 
         <AttachmentsPanel ownerType="task" ownerId={task.id} />
 
-        <div>
-          <div className="mb-2 text-[13px] font-semibold">Linked notes &amp; snippets</div>
-          <ResourceMultiSelect
-            options={resourceOptions}
-            value={selectedResources}
-            onChange={(keys) =>
-              void run(() =>
-                hub.setTaskResources(
-                  task.id,
-                  keys.map((k) => {
-                    const [resource_type, resource_id] = k.split(':') as ['note' | 'snippet', string];
-                    return { resource_type, resource_id };
-                  }),
-                ),
-              )
-            }
-          />
-        </div>
+        {(['note', 'snippet'] as const).map((kind) => {
+          const prefix = `${kind}:`;
+          const mine = selectedResources.filter((k) => k.startsWith(prefix));
+          const others = selectedResources.filter((k) => !k.startsWith(prefix));
+          return (
+            <div key={kind}>
+              <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold">
+                {kind === 'note' ? 'Notes' : 'Snippets'}
+                {mine.length > 0 && <span className="font-normal text-[var(--color-muted)]">{mine.length}</span>}
+              </div>
+              <ResourceMultiSelect
+                singleType
+                options={resourceOptions.filter((o) => o.key.startsWith(prefix))}
+                value={mine}
+                addLabel={kind === 'note' ? '+ Link note' : '+ Link snippet'}
+                placeholder={kind === 'note' ? 'Search notes…' : 'Search snippets…'}
+                emptyText={kind === 'note' ? 'No notes linked' : 'No snippets linked'}
+                onChange={(keys) =>
+                  void run(() =>
+                    hub.setTaskResources(
+                      task.id,
+                      [...others, ...keys].map((k) => {
+                        const [resource_type, resource_id] = k.split(':') as ['note' | 'snippet', string];
+                        return { resource_type, resource_id };
+                      }),
+                    ),
+                  )
+                }
+              />
+            </div>
+          );
+        })}
 
         <div className="flex flex-wrap items-center gap-2 border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-muted)]">
           <span>Created {formatDateTime(task.created_at)}</span>

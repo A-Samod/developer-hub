@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AttachmentsPanel from '@/components/attachments/AttachmentsPanel';
+import NoteSnippetLinks from '@/components/links/NoteSnippetLinks';
 import MarkdownEditor from '@/components/markdown/MarkdownEditor';
 import MarkdownPreview from '@/components/markdown/MarkdownPreview';
 import MarkdownToolbar from '@/components/markdown/MarkdownToolbar';
@@ -441,6 +442,10 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
                 <p className="text-xs text-[var(--color-muted)]">Save the note first — then you can drop or paste files here.</p>
               </>
             )}
+          </section>
+
+          <section className="card p-4">
+            <NoteSnippetLinks from="note" id={existing?.id} />
           </section>
 
           {linkedTasks.length > 0 && (

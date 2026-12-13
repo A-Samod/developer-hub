@@ -1,5 +1,6 @@
 'use client';
 
+import NoteSnippetLinks, { LinkedTasksList } from '@/components/links/NoteSnippetLinks';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
@@ -335,6 +336,11 @@ export default function SnippetFormPage({ snippetId }: { snippetId?: string }) {
             indents · Ctrl S to save
           </p>
         </div>
+      </div>
+
+      <div className="panel mt-4 grid gap-5 p-4 md:grid-cols-2">
+        <NoteSnippetLinks from="snippet" id={existing?.id} />
+        {existing && <LinkedTasksList type="snippet" id={existing.id} />}
       </div>
     </div>
   );

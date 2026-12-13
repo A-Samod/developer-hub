@@ -15,6 +15,12 @@ type Props = {
   value: string[];
   onChange: (keys: string[]) => void;
   placeholder?: string;
+  /** Button text, e.g. "+ Link note". */
+  addLabel?: string;
+  /** Hide "Note"/"Snippet" labels when the list holds one kind only. */
+  singleType?: boolean;
+  /** Shown when nothing is linked yet. */
+  emptyText?: string;
 };
 
 export default function ResourceMultiSelect({
@@ -22,6 +28,9 @@ export default function ResourceMultiSelect({
   value,
   onChange,
   placeholder = 'Search notes and snippets…',
+  addLabel = '+ Link',
+  singleType = false,
+  emptyText,
 }: Props) {
   const [linkOpen, setLinkOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -67,12 +76,13 @@ export default function ResourceMultiSelect({
 
   return (
     <div ref={rootRef} className="flex flex-wrap items-center gap-2">
+      {selected.length === 0 && emptyText && <span className="text-xs text-[var(--color-muted)]">{emptyText}</span>}
       {selected.map((item) => (
         <span
           key={item.key}
           className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-chip)] px-2.5 py-1 text-xs"
         >
-          <span className="text-[var(--color-muted)]">{item.typeLabel}</span>
+          {!singleType && <span className="text-[var(--color-muted)]">{item.typeLabel}</span>}
           <Link
             href={item.href}
             className="font-medium text-[var(--color-accent)] hover:underline"
@@ -96,7 +106,7 @@ export default function ResourceMultiSelect({
           className="btn-secondary min-h-8 px-3 py-1.5 text-xs text-[var(--color-accent)]"
           onClick={() => setLinkOpen((v) => !v)}
         >
-          + Link
+          {addLabel}
         </button>
         {linkOpen && (
           <div className="absolute left-0 top-full z-30 mt-1 w-[min(20rem,80vw)] rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] p-2 shadow-lg">
@@ -113,7 +123,7 @@ export default function ResourceMultiSelect({
             />
             <ul className="mt-1 max-h-48 overflow-y-auto py-1">
               {filtered.length === 0 ? (
-                <li className="px-2 py-2 text-sm text-[var(--color-muted)]">No matches</li>
+                <li className="px-2 py-2 text-sm text-[var(--color-muted)]">{options.length ? 'No matches' : 'Nothing to link yet'}</li>
               ) : (
                 filtered.map((o) => (
                   <li key={o.key}>
@@ -123,9 +133,11 @@ export default function ResourceMultiSelect({
                       onClick={() => add(o.key)}
                     >
                       <span className="truncate font-medium">{o.label}</span>
-                      <span className="shrink-0 text-xs text-[var(--color-muted)]">
-                        {o.typeLabel}
-                      </span>
+                      {!singleType && (
+                        <span className="shrink-0 text-xs text-[var(--color-muted)]">
+                          {o.typeLabel}
+                        </span>
+                      )}
                     </button>
                   </li>
                 ))
