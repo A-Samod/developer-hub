@@ -1,6 +1,6 @@
 'use client';
 
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ProjectSelect from '@/components/projects/ProjectSelect';
 import QuickAdd from '@/components/tasks/QuickAdd';
@@ -82,16 +82,16 @@ function smartSort(a: Task, b: Task, today: string) {
   return priorityRank(a.priority) - priorityRank(b.priority);
 }
 
-export default function TasksPage() {
+/** `projectScope`: shown inside a project page — locked to that project, no page header. */
+export default function TasksPage({ projectScope }: { projectScope?: string } = {}) {
   const hub = useHub();
   const prefs = usePreferences();
-  const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   const today = todayDate();
 
   const urlView = params.get('view');
-  const projectId = params.get('project') ?? '';
+  const projectId = projectScope ?? params.get('project') ?? '';
   const openTaskId = params.get('task');
 
   const [view, setViewState] = useState<ViewKey>(() => {
@@ -138,9 +138,11 @@ export default function TasksPage() {
         else next.delete(k);
       }
       const qs = next.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      // Native history update: Next keeps useSearchParams in sync without a
+      // route transition, so the task panel opens instantly.
+      window.history.replaceState(null, '', qs ? `${pathname}?${qs}` : pathname);
     },
-    [params, pathname, router],
+    [params, pathname],
   );
 
   const setView = (v: ViewKey) => {
@@ -650,8 +652,8 @@ export default function TasksPage() {
 
   return (
     <div className={openTaskId ? 'lg:pr-[min(540px,45vw)]' : ''}>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
+      <div className={`mb-4 flex flex-wrap items-center gap-3 ${projectScope ? 'justify-end' : 'justify-between'}`}>
+        <div className={projectScope ? 'hidden' : 'min-w-0'}>
           <h1 className="page-title flex items-center gap-2">
             {project && <span className="h-3 w-3 shrink-0 rounded-[3px]" style={{ backgroundColor: project.color }} aria-hidden />}
             <span className="truncate">{project ? project.name : 'Tasks'}</span>
@@ -724,7 +726,9 @@ export default function TasksPage() {
           <span className="flex-1" />
           <div className="mb-1.5 flex flex-wrap items-center gap-2">
             <ViewToggle value="list" options={['list', 'board']} onChange={setLayout} />
+            {!projectScope && (
             <ProjectSelect variant="toolbar" allowAll value={projectId} onChange={(v) => setParam({ project: v || null })} />
+          )}
             {view !== 'completed' && (
               <SelectDropdown
                 aria-label="Sort"
@@ -756,7 +760,9 @@ export default function TasksPage() {
               { value: 'project', label: 'Project' },
             ]}
           />
-          <ProjectSelect variant="toolbar" allowAll value={projectId} onChange={(v) => setParam({ project: v || null })} />
+          {!projectScope && (
+            <ProjectSelect variant="toolbar" allowAll value={projectId} onChange={(v) => setParam({ project: v || null })} />
+          )}
           {filtersButton}
           <span className="flex-1" />
           <span className="hidden text-xs text-[var(--color-muted)] md:inline">Drag a card to change its status</span>

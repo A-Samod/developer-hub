@@ -563,7 +563,7 @@ export default function TaskEditor({
           ) : (
             <button
               type="button"
-              className="block min-h-[64px] w-full rounded-lg border border-[var(--color-border)] bg-[#fafbfc] px-3 py-2.5 text-left dark:bg-[var(--color-surface)]"
+              className="block min-h-[64px] w-full rounded-lg border border-[var(--color-border)] bg-[#fafbfc] px-3 py-2.5 text-left transition hover:border-[var(--color-border-hover)] dark:bg-[var(--color-surface)]"
               onClick={() => setDescMode('edit')}
               title="Click to edit"
             >

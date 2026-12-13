@@ -119,7 +119,7 @@ export default function ResourceMultiSelect({
                   <li key={o.key}>
                     <button
                       type="button"
-                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-[var(--color-surface)]"
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-[var(--color-hover)]"
                       onClick={() => add(o.key)}
                     >
                       <span className="truncate font-medium">{o.label}</span>

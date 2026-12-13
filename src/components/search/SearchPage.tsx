@@ -134,7 +134,7 @@ export default function SearchPage() {
                 <li key={`${item.type}-${item.id}`}>
                   <Link
                     href={item.href}
-                    className="block px-4 py-3 hover:bg-[var(--color-surface)]"
+                    className="block px-4 py-3 hover:bg-[var(--color-hover)]"
                   >
                     <div className="font-medium">{item.title}</div>
                     <p className="mt-1 line-clamp-2 font-mono text-xs text-[var(--color-muted)]">

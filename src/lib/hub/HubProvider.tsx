@@ -76,6 +76,8 @@ type HubContextValue = {
     patch: Partial<Pick<Project, 'name' | 'color' | 'repo_url' | 'archived_at' | 'position'>>,
   ) => Promise<Project | null>;
   deleteProject: (id: string) => Promise<boolean>;
+  /** Save the order projects show in (sidebar, pickers) for this workspace. */
+  reorderProjects: (orderedIds: string[]) => Promise<void>;
 
   listCategories: (entityType?: CategoryEntityType) => Category[];
   getCategory: (id: string | null | undefined) => Category | undefined;
@@ -563,6 +565,25 @@ export function HubProvider({ children }: { children: ReactNode }) {
           categories: sortCategories(s.categories.map((c) => (c.id === id ? category : c))),
         }));
         return category;
+      },
+      async reorderProjects(orderedIds) {
+        const uid = requireUserId(userId);
+        setAll((s) => ({
+          ...s,
+          projects: sortProjects(
+            s.projects.map((p) => {
+              const idx = orderedIds.indexOf(p.id);
+              return idx === -1 ? p : { ...p, position: idx };
+            }),
+          ),
+        }));
+        const results = await Promise.all(
+          orderedIds.map((id, position) =>
+            supabase.from('projects').update({ position }).eq('id', id).eq('user_id', uid),
+          ),
+        );
+        const failed = results.find((r) => r.error);
+        if (failed?.error) throw failed.error;
       },
       async reorderCategories(entityType, orderedIds) {
         const uid = requireUserId(userId);

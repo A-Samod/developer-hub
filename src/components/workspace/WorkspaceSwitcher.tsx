@@ -94,7 +94,7 @@ export default function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => v
     <div ref={rootRef} className="relative">
       <button
         type="button"
-        className={`flex w-full items-center gap-2.5 rounded-[10px] border bg-[var(--color-surface)] px-2.5 py-2 text-left transition hover:border-[#c9ced8] ${
+        className={`flex w-full items-center gap-2.5 rounded-[10px] border bg-[var(--color-surface)] px-2.5 py-2 text-left transition hover:border-[var(--color-border-hover)] ${
           open ? 'border-[var(--color-accent)]' : 'border-[var(--color-border)]'
         }`}
         aria-label="Switch workspace"
@@ -130,7 +130,7 @@ export default function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => v
                 role="menuitemradio"
                 aria-checked={selected}
                 className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-medium ${
-                  selected ? 'bg-[var(--color-accent-soft)]' : 'hover:bg-[var(--color-surface)]'
+                  selected ? 'bg-[var(--color-accent-soft)]' : 'hover:bg-[var(--color-hover)]'
                 }`}
                 onClick={() => {
                   hub.switchWorkspace(ws.id);
@@ -193,7 +193,7 @@ export default function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => v
               <button
                 type="button"
                 role="menuitem"
-                className="block w-full rounded-lg px-2.5 py-2 text-left text-[13px] text-[var(--color-chip-text)] hover:bg-[var(--color-surface)]"
+                className="block w-full rounded-lg px-2.5 py-2 text-left text-[13px] text-[var(--color-chip-text)] hover:bg-[var(--color-hover)]"
                 onClick={() => setAdding(true)}
               >
                 + New workspace
@@ -201,7 +201,7 @@ export default function WorkspaceSwitcher({ onNavigate }: { onNavigate?: () => v
               <Link
                 href="/settings#workspaces"
                 role="menuitem"
-                className="block w-full rounded-lg px-2.5 py-2 text-left text-[13px] text-[var(--color-chip-text)] hover:bg-[var(--color-surface)]"
+                className="block w-full rounded-lg px-2.5 py-2 text-left text-[13px] text-[var(--color-chip-text)] hover:bg-[var(--color-hover)]"
                 onClick={() => {
                   close();
                   onNavigate?.();

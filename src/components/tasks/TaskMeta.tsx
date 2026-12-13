@@ -5,12 +5,9 @@ import { effortLabel, isMultiDay, spanLabel } from '@/lib/schedule';
 import type { Category, Project, Task, TaskLink } from '@/types/models';
 
 /** Readable text colour from a swatch: mixes toward ink, so it works in light and dark. */
-export function toneText(color: string): string {
-  return `color-mix(in srgb, ${color} 72%, var(--color-ink))`;
-}
-export function toneBg(color: string): string {
-  return `color-mix(in srgb, ${color} 14%, var(--color-panel))`;
-}
+export { toneBg, toneText } from '@/lib/tone';
+import { toneText } from '@/lib/tone';
+import CategoryChip from '@/components/ui/CategoryChip';
 
 export type TaskExtras = {
   links: TaskLink[];
@@ -79,7 +76,7 @@ export default function TaskMeta({
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--color-muted)]">
       {project && <span style={{ color: toneText(project.color) }}>■ {project.name}</span>}
-      {category && <span style={{ color: toneText(category.color) }}>● {category.name}</span>}
+      {category && <CategoryChip name={category.name} color={category.color} />}
       {!done && task.priority === 'high' && <span className="text-[#9a4a00] dark:text-[var(--color-warning)]">High</span>}
       {!done && task.priority === 'urgent' && <span className="font-medium text-[var(--color-danger)]">Urgent</span>}
       {!done && task.status === 'blocked' && (
