@@ -142,6 +142,15 @@ export interface Task {
   subtasks: TaskSubtaskItem[];
 }
 
+/** A note ↔ snippet link (many-to-many). */
+export interface NoteSnippet {
+  id: string;
+  user_id: string;
+  note_id: string;
+  snippet_id: string;
+  created_at: string;
+}
+
 export interface TaskResource {
   id: string;
   task_id: string;
@@ -171,6 +180,7 @@ export interface HubState {
   snippets: Snippet[];
   tasks: Task[];
   task_resources: TaskResource[];
+  note_snippets: NoteSnippet[];
 }
 
 export const PRIORITIES: Priority[] = ['low', 'medium', 'high', 'urgent'];

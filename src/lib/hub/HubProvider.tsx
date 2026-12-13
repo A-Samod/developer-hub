@@ -23,6 +23,7 @@ import type {
   CategoryEntityType,
   HubState,
   Note,
+  NoteSnippet,
   Project,
   SearchResult,
   Snippet,
@@ -114,6 +115,12 @@ type HubContextValue = {
     resources: Array<{ resource_type: 'note' | 'snippet'; resource_id: string }>,
   ) => Promise<void>;
 
+  /** Snippet ids linked to a note / note ids linked to a snippet. */
+  linkedSnippetIds: (noteId: string) => string[];
+  linkedNoteIds: (snippetId: string) => string[];
+  linkNoteSnippet: (noteId: string, snippetId: string) => Promise<void>;
+  unlinkNoteSnippet: (noteId: string, snippetId: string) => Promise<void>;
+
   listTaskLinks: (taskId: string) => TaskLink[];
   addTaskLink: (taskId: string, url: string) => Promise<TaskLink>;
   removeTaskLink: (id: string) => Promise<void>;
@@ -146,6 +153,7 @@ const emptyState: HubState = {
   snippets: [],
   tasks: [],
   task_resources: [],
+  note_snippets: [],
   task_links: [],
   attachments: [],
 };
@@ -214,7 +222,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     }
 
     // PostgREST caps responses at 1000 rows — read every table in pages.
-    const [projects, categories, notes, snippets, tasks, task_resources, task_links, attachments] =
+    const [projects, categories, notes, snippets, tasks, task_resources, task_links, attachments, note_snippets] =
       await Promise.all([
         fetchAllPages((f, t) => supabase.from('projects').select('*').order('id').range(f, t)),
         fetchAllPages((f, t) =>
@@ -232,6 +240,13 @@ export function HubProvider({ children }: { children: ReactNode }) {
         fetchAllPages((f, t) => supabase.from('task_resources').select('*').order('id').range(f, t)),
         fetchAllPages((f, t) => supabase.from('task_links').select('*').order('created_at').order('id').range(f, t)),
         fetchAllPages((f, t) => supabase.from('attachments').select('*').order('created_at').order('id').range(f, t)),
+        // Table added in 20261213000000_note_snippet_links — load empty if not migrated yet.
+        fetchAllPages((f, t) => supabase.from('note_snippets').select('*').order('created_at').order('id').range(f, t)).catch(
+          (e) => {
+            console.warn('note_snippets not available (run the latest migration):', e);
+            return [];
+          },
+        ),
       ]);
 
     const wsList = (workspaces ?? []) as Workspace[];
@@ -243,6 +258,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       snippets: snippets as Snippet[],
       tasks: (tasks as Task[]).map(normalizeTask),
       task_resources: task_resources as TaskResource[],
+      note_snippets: note_snippets as NoteSnippet[],
       task_links: task_links as TaskLink[],
       attachments: attachments as Attachment[],
     });
@@ -308,6 +324,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       snippets: all.snippets.filter((s) => s.workspace_id === workspaceId),
       tasks,
       task_resources: all.task_resources.filter((r) => taskIds.has(r.task_id)),
+      note_snippets: all.note_snippets.filter((l) => noteIds.has(l.note_id)),
       task_links: all.task_links.filter((l) => taskIds.has(l.task_id)),
       attachments: all.attachments.filter((a) =>
         a.owner_type === 'task' ? taskIds.has(a.owner_id) : noteIds.has(a.owner_id),
@@ -668,6 +685,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
             (r) => !(r.resource_type === 'note' && r.resource_id === id),
           ),
           attachments: s.attachments.filter((a) => !(a.owner_type === 'note' && a.owner_id === id)),
+          note_snippets: s.note_snippets.filter((l) => l.note_id !== id),
         }));
         return true;
       },
@@ -700,6 +718,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
           task_resources: s.task_resources.filter(
             (r) => !(r.resource_type === 'snippet' && r.resource_id === id),
           ),
+          note_snippets: s.note_snippets.filter((l) => l.snippet_id !== id),
         }));
         return true;
       },
@@ -817,6 +836,41 @@ export function HubProvider({ children }: { children: ReactNode }) {
             ...s.task_resources.filter((r) => r.task_id !== taskId),
             ...((data ?? []) as TaskResource[]),
           ],
+        }));
+      },
+
+      linkedSnippetIds(noteId) {
+        return all.note_snippets.filter((l) => l.note_id === noteId).map((l) => l.snippet_id);
+      },
+      linkedNoteIds(snippetId) {
+        return all.note_snippets.filter((l) => l.snippet_id === snippetId).map((l) => l.note_id);
+      },
+      async linkNoteSnippet(noteId, snippetId) {
+        const { data, error: err } = await supabase
+          .from('note_snippets')
+          .upsert({ note_id: noteId, snippet_id: snippetId }, { onConflict: 'note_id,snippet_id' })
+          .select()
+          .single();
+        if (err) throw err;
+        const row = data as NoteSnippet;
+        setAll((s) => ({
+          ...s,
+          note_snippets: [
+            ...s.note_snippets.filter((l) => !(l.note_id === noteId && l.snippet_id === snippetId)),
+            row,
+          ],
+        }));
+      },
+      async unlinkNoteSnippet(noteId, snippetId) {
+        const { error: err } = await supabase
+          .from('note_snippets')
+          .delete()
+          .eq('note_id', noteId)
+          .eq('snippet_id', snippetId);
+        if (err) throw err;
+        setAll((s) => ({
+          ...s,
+          note_snippets: s.note_snippets.filter((l) => !(l.note_id === noteId && l.snippet_id === snippetId)),
         }));
       },
 
@@ -1242,6 +1296,18 @@ export function HubProvider({ children }: { children: ReactNode }) {
             p_resources: list,
           });
           if (err) result.errors.push(`Task links: ${err.message}`);
+        }
+
+        // Note ↔ snippet links (both ends must have been imported or matched).
+        for (const raw of Array.isArray(data.note_snippets) ? data.note_snippets : []) {
+          const l = raw as NoteSnippet;
+          const noteId = idMap.get(l?.note_id);
+          const snippetId = idMap.get(l?.snippet_id);
+          if (!noteId || !snippetId) continue;
+          const { error: err } = await supabase
+            .from('note_snippets')
+            .upsert({ note_id: noteId, snippet_id: snippetId }, { onConflict: 'note_id,snippet_id', ignoreDuplicates: true });
+          if (err) result.errors.push(`Note–snippet link: ${err.message}`);
         }
 
         // Git / external links
