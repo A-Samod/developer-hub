@@ -102,7 +102,7 @@ export default function SelectDropdown({
                   className={`flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm transition-colors ${
                     active
                       ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
-                      : 'text-[var(--color-ink)] hover:bg-[var(--color-surface)]'
+                      : 'text-[var(--color-ink)] hover:bg-[var(--color-hover)]'
                   }`}
                   onClick={() => {
                     onChange(opt.value);

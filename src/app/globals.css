@@ -6,6 +6,8 @@
 @theme {
   --color-surface: var(--surface);
   --color-panel: var(--panel);
+  --color-hover: var(--hover);
+  --color-border-hover: var(--border-hover);
   --color-border: var(--border);
   --color-muted: var(--muted);
   --color-ink: var(--ink);
@@ -38,6 +40,8 @@
 :root {
   --surface: #f7f8fa;
   --panel: #ffffff;
+  --hover: #f3f5f8;
+  --border-hover: #c9ced8;
   --border: #e2e5eb;
   --muted: #5b6472;
   --ink: #151a23;
@@ -57,6 +61,8 @@
 .dark {
   --surface: #0f1419;
   --panel: #171c24;
+  --hover: #1f2631;
+  --border-hover: #3d4858;
   --border: #2a3340;
   --muted: #a8b2c1;
   --ink: #e8edf5;
@@ -74,6 +80,14 @@
 }
 
 @layer base {
+  /* Tailwind v4 gives buttons an arrow cursor; anything clickable shows the hand. */
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  summary,
+  select {
+    cursor: pointer;
+  }
+
   html {
     font-family: var(--font-sans);
     color: var(--ink);
@@ -161,7 +175,7 @@
   }
 
   .btn-secondary {
-    @apply border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-ink)] hover:border-[#c9ced8] hover:bg-[var(--color-surface)] dark:hover:border-[var(--color-muted)];
+    @apply border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-ink)] hover:border-[var(--color-border-hover)] hover:bg-[var(--color-hover)];
   }
 
   .btn-soft {
@@ -221,7 +235,7 @@
   }
 
   .list-row {
-    @apply flex flex-col gap-3 px-4 py-3 hover:bg-[var(--color-surface)] sm:flex-row sm:items-start sm:justify-between;
+    @apply flex flex-col gap-3 px-4 py-3 hover:bg-[var(--color-hover)] sm:flex-row sm:items-start sm:justify-between;
   }
 
   .list-actions {

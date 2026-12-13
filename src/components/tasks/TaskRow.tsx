@@ -58,7 +58,7 @@ export default function TaskRow({
     <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
       <span className="shrink-0 font-mono text-xs text-[var(--color-muted)]">{taskKey}</span>
       <span
-        className={`min-w-0 text-sm ${active ? 'font-semibold text-[var(--color-accent)]' : 'font-medium'} ${
+        className={`min-w-0 text-sm transition-colors group-hover/title:text-[var(--color-accent)] ${active ? 'font-semibold text-[var(--color-accent)]' : 'font-medium'} ${
           done ? '!text-[var(--color-muted)]' : ''
         }`}
       >
@@ -75,13 +75,19 @@ export default function TaskRow({
       } ${
         highlighted
           ? 'bg-[#f4f8ff] shadow-[inset_3px_0_0_var(--color-accent)] dark:bg-[var(--color-accent-soft)]'
-          : 'hover:bg-[var(--color-surface)]'
-      }`}
+          : 'hover:bg-[var(--color-hover)]'
+      } ${onOpen ? 'cursor-pointer' : ''}`}
       onClick={(e) => {
         if (onSelect && (e.shiftKey || e.metaKey || e.ctrlKey)) {
           e.preventDefault();
           onSelect(!selected, e.shiftKey);
+          return;
         }
+        // Click anywhere on the row opens the task (not on its own controls).
+        const target = e.target as HTMLElement;
+        if (!onOpen || target.closest('button, a, input, label, [role="menu"]')) return;
+        if (window.getSelection()?.toString()) return; // selecting text, not clicking
+        onOpen();
       }}
     >
       <input
@@ -96,7 +102,7 @@ export default function TaskRow({
         {onOpen ? (
           <button
             type="button"
-            className="block w-full text-left"
+            className="group/title block w-full text-left"
             onClick={(e) => {
               if (e.shiftKey || e.metaKey || e.ctrlKey) return;
               onOpen();
@@ -105,7 +111,7 @@ export default function TaskRow({
             {title}
           </button>
         ) : (
-          <Link href={`/tasks/${task.id}`} className="block">
+          <Link href={`/tasks/${task.id}`} className="group/title block">
             {title}
           </Link>
         )}

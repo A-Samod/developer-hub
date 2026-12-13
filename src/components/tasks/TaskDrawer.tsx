@@ -6,7 +6,7 @@ import TaskEditor from '@/components/tasks/TaskEditor';
 import { useHub } from '@/lib/hub/HubProvider';
 
 const iconBtn =
-  'inline-flex h-7 min-w-7 items-center justify-center rounded-md border border-[var(--color-border)] px-2 text-xs text-[var(--color-chip-text)] hover:bg-[var(--color-surface)] hover:text-[var(--color-ink)]';
+  'inline-flex h-7 min-w-7 items-center justify-center rounded-md border border-[var(--color-border)] px-2 text-xs text-[var(--color-chip-text)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]';
 
 /**
  * Task panel with the autosaving editor. On large screens it sits beside the

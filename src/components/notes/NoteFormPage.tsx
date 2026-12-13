@@ -19,7 +19,6 @@ import { toastError, toastSuccess } from '@/lib/toast';
 import type { Note } from '@/types/models';
 
 type EditorMode = 'edit' | 'split' | 'preview';
-type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
 
 type Draft = {
   title: string;
@@ -57,9 +56,14 @@ function payloadOf(d: Draft) {
 
 const sideLabel = 'mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--color-muted)]';
 
+function samePayload(a: Draft, b: Draft) {
+  return JSON.stringify(payloadOf(a)) === JSON.stringify(payloadOf(b));
+}
+
 /**
  * Note editor (mockup style): big title, full-width Markdown editor, details
- * in a side panel. Saves automatically — no Save button.
+ * in a side panel. Saves when you press Save or ⌘/Ctrl+S — only if something
+ * actually changed, so opening a note never touches its "updated" time.
  */
 export default function NoteFormPage({ noteId }: { noteId?: string }) {
   const hub = useHub();
@@ -80,14 +84,8 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(existing));
   const [revealed, setRevealed] = useState(!existing?.is_sensitive);
   const [mode, setMode] = useState<EditorMode>('edit');
-  const [saveState, setSaveState] = useState<SaveState>('idle');
-  const draftRef = useRef(draft);
-  draftRef.current = draft;
-  const dirtyRef = useRef(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const creatingRef = useRef(false);
-  const noteIdRef = useRef<string | undefined>(noteId);
-  if (noteId) noteIdRef.current = noteId;
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
   const loadedIdRef = useRef<string | undefined>(existing?.id);
 
   // Load once the note arrives (e.g. after a hard refresh) — not after we created it here.
@@ -96,55 +94,46 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
     loadedIdRef.current = existing.id;
     setDraft(draftOf(existing));
     setRevealed(!existing.is_sensitive);
-    dirtyRef.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [existing?.id]);
 
-  const flush = useCallback(async () => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    if (!dirtyRef.current) return;
-    const d = draftRef.current;
-    if (!d.title.trim()) {
-      setSaveState('pending');
+  // "New note" from a project page: start in that project.
+  useEffect(() => {
+    if (noteId) return;
+    const project = new URLSearchParams(window.location.search).get('project');
+    if (project) setDraft((d) => (d.project_id ? d : { ...d, project_id: project }));
+  }, [noteId]);
+
+  const baseline = useMemo(() => draftOf(existing), [existing]);
+  const dirty = existing
+    ? !samePayload(draft, baseline)
+    : !!(draft.title.trim() || draft.content_md.trim() || draft.tags.length);
+  const canSave = dirty && !!draft.title.trim() && !saving;
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+
+  const save = useCallback(async () => {
+    if (!canSave) {
+      if (dirty && !draft.title.trim()) toastError('Add a title to save the note');
       return;
     }
-    dirtyRef.current = false;
-    setSaveState('saving');
+    setSaving(true);
     try {
-      const id = noteIdRef.current;
-      if (id) {
-        await hub.updateNote(id, payloadOf(d));
+      if (existing) {
+        await hub.updateNote(existing.id, payloadOf(draft));
       } else {
-        if (creatingRef.current) {
-          // Still creating: the follow-up save below picks these edits up.
-          dirtyRef.current = true;
-          return;
-        }
-        creatingRef.current = true;
-        const note = await hub.createNote(payloadOf(d));
-        noteIdRef.current = note.id;
+        const note = await hub.createNote(payloadOf(draft));
         loadedIdRef.current = note.id;
         setCreatedId(note.id);
-        window.history.replaceState(window.history.state, '', `/notes/${note.id}`);
-        // Save anything typed while the note was being created.
-        if (dirtyRef.current) {
-          void flush();
-          return;
-        }
+        window.history.replaceState(null, '', `/notes/${note.id}`);
       }
-      setSaveState(dirtyRef.current ? 'pending' : 'saved');
+      setJustSaved(true);
     } catch (e) {
-      dirtyRef.current = true;
-      creatingRef.current = false;
-      setSaveState('error');
       toastError(e instanceof Error ? e.message : 'Could not save note');
+    } finally {
+      setSaving(false);
     }
-  }, [hub]);
-  const flushRef = useRef(flush);
-  flushRef.current = flush;
+  }, [canSave, dirty, draft, existing, hub]);
 
   // "+ Note" again after creating one here: start a fresh note.
   // Only react when the path changes back to /notes/new (the URL swap after
@@ -155,53 +144,76 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
     const cameBack = prevPathRef.current !== pathname && pathname === '/notes/new';
     prevPathRef.current = pathname;
     if (noteId || !createdId || !cameBack) return;
-    void flushRef.current();
     setCreatedId(undefined);
-    noteIdRef.current = undefined;
     loadedIdRef.current = undefined;
-    creatingRef.current = false;
-    dirtyRef.current = false;
-    draftRef.current = draftOf();
-    setDraft(draftRef.current);
-    setSaveState('idle');
+    setDraft(draftOf());
+    setJustSaved(false);
   }, [pathname, noteId, createdId]);
 
-  // Save pending edits when leaving the page (only on unmount).
-  useEffect(() => {
-    return () => {
-      void flushRef.current();
-    };
-  }, []);
-
+  // Unsaved edits: warn on reload/close, and ask before in-app links navigate away.
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       if (!dirtyRef.current) return;
       e.preventDefault();
       e.returnValue = '';
     };
+    const onClick = (e: MouseEvent) => {
+      if (!dirtyRef.current || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      const a = (e.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!a || a.target === '_blank' || a.origin !== window.location.origin) return;
+      if (a.pathname === window.location.pathname) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const href = a.pathname + a.search + a.hash;
+      void confirmToast({
+        danger: true,
+        title: 'Leave without saving?',
+        message: 'Your changes to this note are not saved yet.',
+        confirmLabel: 'Discard changes',
+        cancelLabel: 'Keep editing',
+      }).then((ok) => {
+        if (!ok) return;
+        dirtyRef.current = false;
+        router.push(href);
+      });
+    };
     window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, []);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      document.removeEventListener('click', onClick, true);
+    };
+  }, [router]);
 
+  const saveRef = useRef(save);
+  saveRef.current = save;
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        void flush();
+        void saveRef.current();
       }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [flush]);
+  }, []);
 
-  function edit(patch: Partial<Draft>, immediate = false) {
-    const next = { ...draftRef.current, ...patch };
-    draftRef.current = next;
-    setDraft(next);
-    dirtyRef.current = true;
-    setSaveState('pending');
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => void flush(), immediate ? 0 : 800);
+  function edit(patch: Partial<Draft>) {
+    setDraft((d) => ({ ...d, ...patch }));
+    setJustSaved(false);
+  }
+
+  /** Pin/unpin applies at once (only that field), like the star in the list. */
+  async function togglePin() {
+    const next = !draft.is_favorite;
+    setDraft((d) => ({ ...d, is_favorite: next }));
+    if (!existing) return;
+    try {
+      await hub.updateNote(existing.id, { is_favorite: next });
+    } catch (e) {
+      setDraft((d) => ({ ...d, is_favorite: !next }));
+      toastError(e instanceof Error ? e.message : 'Could not pin note');
+    }
   }
 
   if (hub.loading) {
@@ -230,7 +242,6 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
     if (!ok) return;
     try {
       dirtyRef.current = false;
-      if (timerRef.current) clearTimeout(timerRef.current);
       await hub.deleteNote(existing.id);
       toastSuccess('Note deleted');
       router.push('/notes');
@@ -247,20 +258,17 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
         .filter((t): t is NonNullable<typeof t> => !!t)
     : [];
 
-  const status =
-    saveState === 'saving' ? (
-      <span>Saving…</span>
-    ) : saveState === 'error' ? (
-      <span className="text-[var(--color-danger)]">Not saved — will retry on next edit</span>
-    ) : saveState === 'pending' ? (
-      <span>{draft.title.trim() ? 'Editing…' : 'Add a title to save'}</span>
-    ) : existing ? (
-      <span className="text-[var(--color-success)]">
-        ✓ Saved <span className="text-[var(--color-muted)]">· {formatRelativeTime(existing.updated_at)}</span>
-      </span>
-    ) : (
-      <span>New note · saves as you type</span>
-    );
+  const status = saving ? (
+    <span>Saving…</span>
+  ) : dirty ? (
+    <span className="font-medium text-[var(--color-warning)]">● Unsaved changes</span>
+  ) : existing ? (
+    <span className={justSaved ? 'text-[var(--color-success)]' : ''}>
+      {justSaved ? '✓ Saved' : 'Saved'} · {formatRelativeTime(existing.updated_at)}
+    </span>
+  ) : (
+    <span>New note</span>
+  );
 
   const modeToggle = (
     <div className="inline-flex rounded-[9px] bg-[#eef0f3] p-[3px] dark:bg-[var(--color-chip)]" role="group" aria-label="Editor mode">
@@ -289,10 +297,13 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
   );
 
   return (
-    <div className="mx-auto max-w-[1200px]">
-      <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
-        <Link href="/notes" className="btn-ghost btn-sm -ml-2">
-          ← Notes
+    <div className="max-w-[1400px]">
+      <div className="mb-5 flex flex-wrap items-center gap-2 text-sm">
+        <Link href="/notes" className="btn-secondary btn-sm gap-1.5" aria-label="Back to notes">
+          <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <path d="M15 18l-6-6 6-6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          Notes
         </Link>
         <span className="min-w-0 truncate text-xs text-[var(--color-muted)]" aria-live="polite">
           {status}
@@ -301,17 +312,25 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
         {modeToggle}
         <button
           type="button"
-          className={`btn-ghost btn-sm ${draft.is_favorite ? '!text-[var(--color-favorite)]' : ''}`}
+          className={`btn-secondary btn-sm ${draft.is_favorite ? '!text-[var(--color-favorite)]' : ''}`}
           aria-pressed={draft.is_favorite}
           title={draft.is_favorite ? 'Unpin from Home' : 'Pin to Home'}
-          onClick={() => edit({ is_favorite: !draft.is_favorite }, true)}
+          onClick={() => void togglePin()}
         >
           {draft.is_favorite ? '★' : '☆'}
           <span className="hidden sm:inline">{draft.is_favorite ? 'Pinned' : 'Pin'}</span>
         </button>
+        <button
+          type="button"
+          className="btn-primary btn-sm min-w-[72px]"
+          disabled={!canSave}
+          title="Save (⌘S / Ctrl+S)"
+          onClick={() => void save()}
+        >
+          {saving ? 'Saving…' : 'Save'}
+        </button>
         {existing && <RowOverflowMenu items={[{ label: 'Delete note…', onClick: () => void removeConfirmed(), danger: true }]} />}
       </div>
-
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0">
@@ -322,7 +341,6 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
             aria-label="Title"
             value={draft.title}
             onChange={(e) => edit({ title: e.target.value })}
-            onBlur={() => void flush()}
           />
 
           {!revealed ? (
@@ -388,22 +406,22 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
           <section className="card flex flex-col gap-3 p-4">
             <div>
               <span className={sideLabel}>Project</span>
-              <ProjectSelect value={draft.project_id} onChange={(v) => edit({ project_id: v }, true)} />
+              <ProjectSelect value={draft.project_id} onChange={(v) => edit({ project_id: v })} />
             </div>
             <div>
               <span className={sideLabel}>Category</span>
-              <CategorySelect entityType="note" value={draft.category_id} onChange={(v) => edit({ category_id: v }, true)} />
+              <CategorySelect entityType="note" value={draft.category_id} onChange={(v) => edit({ category_id: v })} />
             </div>
             <div>
               <span className={sideLabel}>Tags</span>
-              <TagChipInput value={draft.tags} onChange={(v) => edit({ tags: v }, true)} suggestions={tagSuggestions} placeholder="Add tag…" />
+              <TagChipInput value={draft.tags} onChange={(v) => edit({ tags: v })} suggestions={tagSuggestions} placeholder="Add tag…" />
             </div>
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-[var(--color-border)] px-3 py-2.5">
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-[var(--color-border)] px-3 py-2.5 transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-hover)]">
               <input
                 type="checkbox"
                 className="mt-0.5"
                 checked={draft.is_sensitive}
-                onChange={(e) => edit({ is_sensitive: e.target.checked }, true)}
+                onChange={(e) => edit({ is_sensitive: e.target.checked })}
               />
               <span className="text-sm">
                 <span className="font-medium">Sensitive</span>
@@ -420,7 +438,7 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
             ) : (
               <>
                 <div className="mb-1 text-[13px] font-semibold">Attachments</div>
-                <p className="text-xs text-[var(--color-muted)]">Add a title first — then you can drop or paste files here.</p>
+                <p className="text-xs text-[var(--color-muted)]">Save the note first — then you can drop or paste files here.</p>
               </>
             )}
           </section>
@@ -433,7 +451,7 @@ export default function NoteFormPage({ noteId }: { noteId?: string }) {
                   <Link
                     key={t.id}
                     href={`/tasks?task=${t.id}`}
-                    className="flex items-baseline gap-2 rounded-lg border border-[var(--color-border)] px-2.5 py-1.5 text-[13px] hover:bg-[var(--color-surface)]"
+                    className="flex items-baseline gap-2 rounded-lg border border-[var(--color-border)] px-2.5 py-1.5 text-[13px] hover:bg-[var(--color-hover)]"
                   >
                     <span className="font-mono text-xs text-[var(--color-muted)]">{hub.taskKey(t)}</span>
                     <span className={`truncate ${t.status === 'done' ? 'text-[var(--color-muted)]' : ''}`}>{t.title}</span>

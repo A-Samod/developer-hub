@@ -16,6 +16,7 @@ import {
 import { useMemo, useState } from 'react';
 import SchedulePill from '@/components/tasks/SchedulePill';
 import { GitChips, toneBg, toneText, type TaskExtras } from '@/components/tasks/TaskMeta';
+import CategoryChip from '@/components/ui/CategoryChip';
 import RowOverflowMenu from '@/components/ui/RowOverflowMenu';
 import { addDays, calendarDateInAppTz, priorityRank, todayDate } from '@/lib/dates';
 import { useHub } from '@/lib/hub/HubProvider';
@@ -104,7 +105,7 @@ function CardBody({ task, extras, moveTargets, onMove, onOpen }: CardProps) {
       </div>
       <button
         type="button"
-        className="text-left text-sm font-medium leading-[1.35]"
+        className="text-left text-sm font-medium leading-[1.35] hover:text-[var(--color-accent)]"
         onClick={onOpen}
         onPointerDown={(e) => e.stopPropagation()}
       >
@@ -117,7 +118,7 @@ function CardBody({ task, extras, moveTargets, onMove, onOpen }: CardProps) {
               {project.name}
             </span>
           )}
-          {category && <span style={{ color: toneText(category.color) }}>● {category.name}</span>}
+          {category && <CategoryChip name={category.name} color={category.color} />}
           {task.priority === 'high' && <span className="font-medium text-[#9a4a00] dark:text-[var(--color-warning)]">High</span>}
           {task.priority === 'urgent' && <span className="font-medium text-[var(--color-danger)]">Urgent</span>}
         </div>
@@ -147,7 +148,8 @@ function CardBody({ task, extras, moveTargets, onMove, onOpen }: CardProps) {
   );
 }
 
-const cardClass = 'relative rounded-[10px] border border-[var(--color-border)] bg-[var(--color-panel)] p-3';
+const cardClass =
+  'relative rounded-[10px] border border-[var(--color-border)] bg-[var(--color-panel)] p-3 transition hover:border-[var(--color-border-hover)] hover:shadow-[0_2px_8px_rgba(21,26,35,.08)]';
 
 function Card(props: CardProps) {
   const { task } = props;
@@ -157,7 +159,12 @@ function Card(props: CardProps) {
       ref={setNodeRef}
       {...attributes}
       {...listeners}
-      className={`${cardClass} cursor-grab touch-manipulation transition hover:border-[#c9ced8] active:cursor-grabbing ${
+      onClick={(e) => {
+        // Click (not drag) anywhere on the card opens it.
+        if ((e.target as HTMLElement).closest('button, a, input, [role="menu"]')) return;
+        props.onOpen();
+      }}
+      className={`${cardClass} cursor-pointer touch-manipulation active:cursor-grabbing ${
         isDragging ? 'opacity-30' : ''
       } ${task.status === 'done' ? 'opacity-75' : ''}`}
     >

@@ -223,7 +223,7 @@ export default function CommandPalette() {
       add({ id: `nav-${href}`, group: 'Go to', label, keywords: kw, run: () => go(href) }, label, -5);
     }
     for (const p of hub.listProjects()) {
-      add({ id: `proj-${p.id}`, group: 'Go to', label: `Project: ${p.name}`, run: () => go(`/tasks?project=${p.id}`) }, `project ${p.name}`, -5);
+      add({ id: `proj-${p.id}`, group: 'Go to', label: `Project: ${p.name}`, run: () => go(`/projects/${p.id}`) }, `project ${p.name}`, -5);
     }
     hub.workspaces.forEach((w, i) => {
       if (w.id === hub.workspaceId) return;

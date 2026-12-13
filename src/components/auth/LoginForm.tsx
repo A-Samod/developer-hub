@@ -130,7 +130,7 @@ export default function LoginForm() {
           </div>
         </div>
 
-        <label className="flex cursor-pointer items-center gap-2.5 text-sm text-[var(--color-muted)]">
+        <label className="flex cursor-pointer items-center gap-2.5 text-sm text-[var(--color-muted)] hover:text-[var(--color-ink)]">
           <input
             type="checkbox"
             checked={rememberMe}

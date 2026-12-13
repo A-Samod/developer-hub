@@ -89,7 +89,7 @@ export default function MultiSelectDropdown({
               <li key={opt.value} role="option" aria-selected={checked}>
                 <button
                   type="button"
-                  className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-[var(--color-surface)] ${
+                  className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-[var(--color-hover)] ${
                     checked ? 'bg-[var(--color-accent-soft)]' : ''
                   }`}
                   onClick={() => toggle(opt.value)}

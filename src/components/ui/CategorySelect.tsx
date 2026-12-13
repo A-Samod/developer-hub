@@ -168,7 +168,7 @@ export default function CategorySelect({
                     className={`flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm transition-colors ${
                       active
                         ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
-                        : 'text-[var(--color-ink)] hover:bg-[var(--color-surface)]'
+                        : 'text-[var(--color-ink)] hover:bg-[var(--color-hover)]'
                     }`}
                     onClick={() => {
                       onChange(opt.value);
@@ -203,7 +203,7 @@ export default function CategorySelect({
             </button>
             <Link
               href={`/settings?type=${entityType}`}
-              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--color-muted)] transition hover:bg-[var(--color-surface)] hover:text-[var(--color-ink)]"
+              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--color-muted)] transition hover:bg-[var(--color-hover)] hover:text-[var(--color-ink)]"
               onClick={() => setOpen(false)}
             >
               Manage categories →
