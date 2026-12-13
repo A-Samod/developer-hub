@@ -3,6 +3,7 @@ import type {
   Category,
   CategoryEntityType,
   Note,
+  NoteSnippet,
   Priority,
   Project,
   ResourceType,
@@ -93,6 +94,7 @@ export type Database = {
         Base | 'kind' | 'provider' | 'repo' | 'ref' | 'title' | 'status' | 'status_checked_at'
       >;
       attachments: Table<Attachment, Base | 'mime_type'>;
+      note_snippets: Table<NoteSnippet, Base | 'user_id'>;
     };
     Views: Record<string, never>;
     Functions: {
