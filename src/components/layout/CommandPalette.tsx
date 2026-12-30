@@ -15,6 +15,8 @@ type Item = {
   label: string;
   hint?: string;
   keywords?: string;
+  /** Highlighted first when it is the likely intent (e.g. a new task title). */
+  preferred?: boolean;
   run: (shift: boolean) => void | Promise<void>;
 };
 
@@ -244,6 +246,23 @@ export default function CommandPalette() {
       );
     });
 
+    // Typing a new task: highlight "Create task" so one Enter adds it. Only when it
+    // looks like a task (quick-add tokens, or 2+ words with no existing item that
+    // starts with the text) so plain navigation searches don't create tasks.
+    const create = out.find((o) => o.item.id === 'create-task');
+    if (create) {
+      const bestOther = Math.max(0, ...out.filter((o) => o !== create).map((o) => o.s));
+      const words = query.split(/\s+/).filter(Boolean).length;
+      const hasTokens = parseQuickAdd(q, {
+        today: todayDate(),
+        workdayHours: prefs.workdayHours,
+        projects: hub.listProjects(),
+        categories: hub.listCategories('task'),
+        workspaces: hub.workspaces,
+      }).tokens.length > 0;
+      create.item.preferred = hasTokens || (words >= 2 && bestOther < 50);
+    }
+
     const limitPerGroup = query ? 6 : 4;
     const counts = new Map<string, number>();
     const sorted = out.sort((a, b) => b.s - a.s);
@@ -265,8 +284,10 @@ export default function CommandPalette() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, q, hub, prefs.workdayHours]);
 
+  // New query → highlight the likely intent (Create task for a new task title), else the first row.
   useEffect(() => {
-    setActive(0);
+    setActive(Math.max(0, items.findIndex((i) => i.preferred)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
 
   useEffect(() => {
@@ -298,7 +319,10 @@ export default function CommandPalette() {
             }
             if (e.key === 'Enter') {
               e.preventDefault();
-              void items[active]?.run(e.shiftKey);
+              // ⌘/Ctrl+Enter always creates the task typed in the box.
+              const target =
+                e.metaKey || e.ctrlKey ? (items.find((i) => i.id === 'create-task') ?? items[active]) : items[active];
+              void target?.run(e.shiftKey);
             }
           }}
         />
@@ -336,6 +360,7 @@ export default function CommandPalette() {
           <span>↑↓ move</span>
           <span>↵ run</span>
           <span>⇧↵ alt action</span>
+          <span>⌘↵ create task</span>
           <span className="ml-auto">Esc close</span>
         </div>
       </div>
