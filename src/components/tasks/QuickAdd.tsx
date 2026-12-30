@@ -158,7 +158,7 @@ const QuickAdd = forwardRef<
         />
         <button
           type="button"
-          className="btn-primary btn-sm shrink-0"
+          className={`btn-primary btn-sm shrink-0 ${inline ? 'sm:hidden' : ''}`}
           disabled={!parsed.title || busy}
           onClick={() => void submit()}
         >
