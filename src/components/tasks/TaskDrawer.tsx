@@ -60,7 +60,7 @@ export default function TaskDrawer({ taskId, onClose }: { taskId: string; onClos
       >
         <div className="flex-1 overflow-y-auto">
           {task ? (
-            <TaskEditor task={task} variant="drawer" onDeleted={onClose} headerActions={actions} />
+            <TaskEditor key={task.id} task={task} variant="drawer" onDeleted={onClose} headerActions={actions} />
           ) : (
             <div className="p-5">
               <div className="mb-3 flex justify-end">{actions}</div>

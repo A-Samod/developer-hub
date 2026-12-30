@@ -158,11 +158,14 @@ const QuickAdd = forwardRef<
         />
         <button
           type="button"
-          className="btn-primary btn-sm sm:hidden"
+          className="btn-primary btn-sm shrink-0"
           disabled={!parsed.title || busy}
           onClick={() => void submit()}
         >
-          Add
+          {busy ? 'Adding…' : 'Add'}
+          <span className="ml-1 hidden opacity-70 sm:inline" aria-hidden>
+            ↵
+          </span>
         </button>
       </div>
       {text.trim() && (

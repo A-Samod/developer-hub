@@ -42,7 +42,7 @@ export default function TaskDetailPage({ taskId }: { taskId: string }) {
         )}
       </div>
       <div className="panel p-4 sm:p-6">
-        <TaskEditor task={task} onDeleted={() => router.push('/tasks')} />
+        <TaskEditor key={task.id} task={task} onDeleted={() => router.push('/tasks')} />
       </div>
     </div>
   );

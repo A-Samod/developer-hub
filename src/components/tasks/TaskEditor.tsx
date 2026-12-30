@@ -6,7 +6,7 @@ import AttachmentsPanel from '@/components/attachments/AttachmentsPanel';
 import MarkdownEditor from '@/components/markdown/MarkdownEditor';
 import MarkdownPreview from '@/components/markdown/MarkdownPreview';
 import ProjectSelect from '@/components/projects/ProjectSelect';
-import WhenPicker, { type Schedule } from '@/components/tasks/WhenPicker';
+import WhenPicker from '@/components/tasks/WhenPicker';
 import CategorySelect from '@/components/ui/CategorySelect';
 import ResourceMultiSelect from '@/components/ui/ResourceMultiSelect';
 import SelectDropdown from '@/components/ui/SelectDropdown';
@@ -21,21 +21,15 @@ import {
 import { branchName } from '@/lib/gitLinks';
 import { useHub } from '@/lib/hub/HubProvider';
 import { RECURRENCE_OPTIONS, recurrenceKey } from '@/lib/recurrence';
-import { effortLabel, isTaskOverdue, parseEffort, validateSchedule } from '@/lib/schedule';
+import { isTaskOverdue, parseEffort } from '@/lib/schedule';
 import { newSubtaskId } from '@/lib/taskSubtasks';
 import { toastError, toastSuccess } from '@/lib/toast';
+import { buildPatch, adoptServer, createSerialQueue, draftOf, savedOf, type Saved, type TextDraft } from '@/lib/taskDraft';
 import { usePreferences } from '@/lib/usePreferences';
 import type { Priority, Task, TaskLink, TaskStatus } from '@/types/models';
 import { formatPriority, formatTaskStatus, PRIORITIES, TASK_STATUSES } from '@/types/models';
 
-type SaveState = 'idle' | 'saving' | 'saved' | 'error';
-type TextDraft = {
-  title: string;
-  description: string;
-  waiting_on: string;
-  effort: string;
-  schedule: Schedule;
-};
+type SaveState = 'idle' | 'unsaved' | 'saving' | 'saved' | 'error';
 
 const LINK_ICONS: Record<TaskLink['kind'], string> = {
   pull_request: '⇅',
@@ -51,34 +45,6 @@ const LINK_KIND_LABEL: Record<TaskLink['kind'], string> = {
   issue: 'issue',
   url: 'link',
 };
-
-function scheduleOf(task: Task): Schedule {
-  return {
-    start_date: task.start_date,
-    due_date: task.due_date,
-    start_time: task.start_time ? task.start_time.slice(0, 5) : null,
-    end_time: task.end_time ? task.end_time.slice(0, 5) : null,
-  };
-}
-
-function draftOf(task: Task, workdayHours: number): TextDraft {
-  return {
-    title: task.title,
-    description: task.description,
-    waiting_on: task.waiting_on ?? '',
-    effort: effortLabel(task.estimate_minutes, workdayHours).replace(/^~/, ''),
-    schedule: scheduleOf(task),
-  };
-}
-
-function sameSchedule(a: Schedule, b: Schedule) {
-  return (
-    a.start_date === b.start_date &&
-    a.due_date === b.due_date &&
-    a.start_time === b.start_time &&
-    a.end_time === b.end_time
-  );
-}
 
 /**
  * Task editor with autosave. Selects save immediately; text fields and the
@@ -103,10 +69,20 @@ export default function TaskEditor({
   const [descMode, setDescMode] = useState<'edit' | 'preview'>(task.description ? 'preview' : 'edit');
   const [newSubtask, setNewSubtask] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
-  const dirtyRef = useRef(false);
+
+  // Autosave state lives in refs so the save pipeline never depends on render
+  // timing. The parent mounts one editor per task (key={task.id}).
+  const draftRef = useRef(draft); // what is in the boxes right now
+  const savedRef = useRef<Saved>(savedOf(task)); // what the server is known to have
+  const dirtyRef = useRef(false); // typed text not yet handed to a save
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const draftRef = useRef(draft);
-  draftRef.current = draft;
+  const pendingRef = useRef(0); // saves queued or running
+  const queueRef = useRef(createSerialQueue());
+  const hubRef = useRef(hub);
+  hubRef.current = hub;
+  const hoursRef = useRef(prefs.workdayHours);
+  hoursRef.current = prefs.workdayHours;
+  const taskId = task.id;
 
   const key = hub.taskKey(task);
   const links = hub.listTaskLinks(task.id);
@@ -128,72 +104,107 @@ export default function TaskEditor({
     [hub.state.notes, hub.state.snippets],
   );
 
-  // Reset when switching to another task.
+  // Follow changes made elsewhere (e.g. completed from the list). A field only
+  // follows the server if you haven't edited it, so typing is never overwritten.
   useEffect(() => {
-    setDraft(draftOf(task, prefs.workdayHours));
-    setDescMode(task.description ? 'preview' : 'edit');
-    dirtyRef.current = false;
-    setSaveState('idle');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [task.id]);
+    const out = adoptServer(draftRef.current, savedRef.current, savedOf(task), hoursRef.current);
+    savedRef.current = out.saved;
+    if (out.draft !== draftRef.current) {
+      draftRef.current = out.draft;
+      setDraft(out.draft);
+    }
+  }, [task]);
 
-  // Follow outside changes (e.g. completed from the list) when we have no pending edits.
-  useEffect(() => {
-    if (dirtyRef.current) return;
-    setDraft(draftOf(task, prefs.workdayHours));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [task.updated_at, prefs.workdayHours]);
+  const settle = useCallback(() => {
+    if (pendingRef.current > 0) return;
+    setSaveState((s) => (s === 'error' ? s : dirtyRef.current ? 'unsaved' : 'saved'));
+  }, []);
 
+  // Every save goes through one queue: they run in order, never at the same time.
   const run = useCallback(
-    async (fn: () => Promise<unknown>, okToast?: string) => {
+    (fn: () => Promise<unknown>, okToast?: string) => {
+      pendingRef.current += 1;
       setSaveState('saving');
-      try {
-        await fn();
-        setSaveState('saved');
-        if (okToast) toastSuccess(okToast);
-      } catch (e) {
-        setSaveState('error');
-        toastError(e instanceof Error ? e.message : 'Could not save');
-      }
+      return queueRef.current(async () => {
+        try {
+          await fn();
+          setSaveState('idle');
+          if (okToast) toastSuccess(okToast);
+        } catch (e) {
+          dirtyRef.current = true; // keep the text so blur / close / next edit retries
+          setSaveState('error');
+          toastError(e instanceof Error ? e.message : 'Could not save');
+        } finally {
+          pendingRef.current -= 1;
+          settle();
+        }
+      });
     },
-    [],
+    [settle],
   );
 
-  const flush = useCallback(async () => {
+  // Save whatever is typed. The patch is built when the job runs (not when it
+  // is queued), from the latest text and the latest known server values.
+  const flush = useCallback(() => {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-    if (!dirtyRef.current) return;
-    const d = draftRef.current;
-    const current = hub.getTask(task.id);
-    if (!current) return;
-    const patch: Partial<Task> = {};
-    if (d.title.trim() && d.title.trim() !== current.title) patch.title = d.title.trim();
-    if (d.description !== current.description) patch.description = d.description;
-    const waiting = d.waiting_on.trim() || null;
-    if (waiting !== (current.waiting_on ?? null)) patch.waiting_on = waiting;
-    const effort = parseEffort(d.effort, prefs.workdayHours);
-    if (!Number.isNaN(effort) && effort !== current.estimate_minutes) patch.estimate_minutes = effort;
-    if (!validateSchedule(d.schedule) && !sameSchedule(d.schedule, scheduleOf(current))) {
-      Object.assign(patch, d.schedule);
-    }
-    dirtyRef.current = false;
-    if (Object.keys(patch).length === 0) return;
-    await run(() => hub.updateTask(task.id, patch));
-  }, [hub, task.id, prefs.workdayHours, run]);
+    if (!dirtyRef.current) return Promise.resolve();
+    return run(async () => {
+      const patch = buildPatch(draftRef.current, savedRef.current, hoursRef.current);
+      dirtyRef.current = false; // everything typed so far is handed to this save
+      if (Object.keys(patch).length === 0) return;
+      try {
+        const updated = await hubRef.current.updateTask(taskId, patch);
+        if (updated) {
+          const out = adoptServer(draftRef.current, savedRef.current, savedOf(updated), hoursRef.current);
+          savedRef.current = out.saved;
+          if (out.draft !== draftRef.current) {
+            draftRef.current = out.draft;
+            setDraft(out.draft);
+          }
+        }
+      } catch (e) {
+        dirtyRef.current = true;
+        throw e;
+      }
+    });
+  }, [run, taskId]);
 
-  // Save pending text when the editor closes or the task changes.
+  // Save pending text when the editor closes (or its task changes: parent re-keys).
   useEffect(() => {
     return () => {
       void flush();
     };
   }, [flush]);
 
+  // Leaving the tab or closing the window: save now, and warn if text is still unsaved.
+  useEffect(() => {
+    function onHide() {
+      if (document.visibilityState === 'hidden') void flush();
+    }
+    function onBeforeUnload(e: BeforeUnloadEvent) {
+      if (dirtyRef.current || pendingRef.current > 0) {
+        void flush();
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    }
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [flush]);
+
   function edit(patch: Partial<TextDraft>) {
-    setDraft((d) => ({ ...d, ...patch }));
+    const next = { ...draftRef.current, ...patch };
+    draftRef.current = next;
+    setDraft(next);
     dirtyRef.current = true;
-    setSaveState('idle');
+    setSaveState('unsaved');
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => void flush(), 700);
   }
@@ -259,9 +270,11 @@ export default function TaskEditor({
       ? 'Saving…'
       : saveState === 'error'
         ? 'Not saved'
-        : saveState === 'saved'
-          ? '✓ Saved'
-          : `Updated ${formatDateTime(task.updated_at)}`;
+        : saveState === 'unsaved'
+          ? 'Unsaved changes…'
+          : saveState === 'saved'
+            ? '✓ Saved'
+            : `Updated ${formatDateTime(task.updated_at)}`;
 
   return (
     <div className="flex flex-col">
@@ -557,6 +570,7 @@ export default function TaskEditor({
             <MarkdownEditor
               value={draft.description}
               onChange={(v) => edit({ description: v })}
+              onBlur={() => void flush()}
               rows={variant === 'drawer' ? 6 : 8}
               placeholder="Notes, acceptance criteria… (Markdown)"
             />
