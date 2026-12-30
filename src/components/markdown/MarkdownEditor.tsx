@@ -5,6 +5,7 @@ import { forwardRef } from 'react';
 interface Props {
   value: string;
   onChange: (value: string) => void;
+  onBlur?: () => void;
   placeholder?: string;
   rows?: number;
   className?: string;
@@ -15,6 +16,7 @@ const MarkdownEditor = forwardRef<HTMLTextAreaElement, Props>(function MarkdownE
   {
     value,
     onChange,
+    onBlur,
     placeholder = 'Write Markdown…',
     rows = 16,
     className = '',
@@ -30,6 +32,7 @@ const MarkdownEditor = forwardRef<HTMLTextAreaElement, Props>(function MarkdownE
       value={value}
       placeholder={placeholder}
       onChange={(e) => onChange(e.target.value)}
+      onBlur={onBlur}
       spellCheck={false}
       aria-label={ariaLabel}
     />
